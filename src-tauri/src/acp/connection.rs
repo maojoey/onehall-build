@@ -2544,6 +2544,7 @@ pub(crate) async fn spawn_agent_connection(
     cli_root: Option<crate::cli_run::RootSeed>,
     process_domain: Option<Arc<crate::hall::tasks::runtime::exit::Domain>>,
     hall_pm: bool,
+    hall_claude_sandbox: bool,
 ) -> Result<tokio::sync::oneshot::Receiver<()>, AcpError> {
     // Use the same cwd for launch settings, the subprocess and session/new.
     let launch_cwd = resolve_working_dir(working_dir.as_deref());
@@ -2583,6 +2584,7 @@ pub(crate) async fn spawn_agent_connection(
 
     initial_state.process_domain = process_domain.clone();
     initial_state.hall_pm = hall_pm;
+    initial_state.hall_claude_sandbox = hall_claude_sandbox;
     let session_state = Arc::new(RwLock::new(initial_state));
 
     emit_with_state(
@@ -6281,22 +6283,27 @@ fn resolve_working_dir(working_dir: Option<&str>) -> PathBuf {
 /// started with (see `crate::acp::fork::build_fork_request`).
 pub(crate) fn claude_raw_sdk_session_meta(
     agent_type: AgentType,
-    prompt_suggestions: bool,
+    options: impl Into<ClaudeSessionOptions>,
 ) -> Option<serde_json::Map<String, serde_json::Value>> {
     if agent_type != AgentType::ClaudeCode {
         return None;
     }
+    let options = options.into();
 
     let mut claude_code = serde_json::Map::new();
     claude_code.insert(
         "emitRawSDKMessages".to_string(),
         serde_json::Value::Bool(true),
     );
-    if !prompt_suggestions {
-        claude_code.insert(
-            "options".to_string(),
-            serde_json::json!({ "promptSuggestions": false }),
-        );
+    let mut sdk = serde_json::Map::new();
+    if !options.prompt_suggestions {
+        sdk.insert("promptSuggestions".into(), serde_json::Value::Bool(false));
+    }
+    if options.sandbox {
+        sdk.insert("sandbox".into(), hall_claude_sandbox());
+    }
+    if !sdk.is_empty() {
+        claude_code.insert("options".to_string(), serde_json::Value::Object(sdk));
     }
 
     let mut meta = serde_json::Map::new();
@@ -6305,6 +6312,36 @@ pub(crate) fn claude_raw_sdk_session_meta(
         serde_json::Value::Object(claude_code),
     );
     Some(meta)
+}
+
+/// What every Claude session request of one connection names in
+/// `_meta.claudeCode.options`. Fixed when the connection is created; a bool
+/// converts to "no sandbox", which is every connection outside a team run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClaudeSessionOptions {
+    pub prompt_suggestions: bool,
+    /// onehall: a team run at the "inside the workspace" intake tier.
+    pub sandbox: bool,
+}
+impl From<bool> for ClaudeSessionOptions {
+    fn from(prompt_suggestions: bool) -> Self {
+        Self {
+            prompt_suggestions,
+            sandbox: false,
+        }
+    }
+}
+
+/// onehall: Claude Code's own OS sandbox for a team run: commands may write
+/// only the workspace (and temp paths), no network, no unsandboxed retry.
+/// Probed 2026-11-18 with claude-agent-acp 0.106.0 on macOS (H1 draft §7).
+/// Only effective while codeg withholds its fs/terminal channels.
+fn hall_claude_sandbox() -> serde_json::Value {
+    serde_json::json!({
+        "enabled": true,
+        "autoAllowBashIfSandboxed": true,
+        "allowUnsandboxedCommands": false,
+    })
 }
 
 /// The client capabilities codeg advertises on Initialize, with per-agent
@@ -6726,7 +6763,7 @@ fn build_new_session_request(
     agent_type: AgentType,
     cwd: &Path,
     mcp_servers: Vec<McpServer>,
-    prompt_suggestions: bool,
+    prompt_suggestions: impl Into<ClaudeSessionOptions>,
 ) -> NewSessionRequest {
     let mut req = NewSessionRequest::new(cwd.to_path_buf());
     if let Some(meta) = claude_raw_sdk_session_meta(agent_type, prompt_suggestions) {
@@ -6746,7 +6783,7 @@ fn new_session_request_for(
     agent_type: AgentType,
     cwd: &Path,
     mcp_servers: Vec<McpServer>,
-    prompt_suggestions: bool,
+    prompt_suggestions: impl Into<ClaudeSessionOptions>,
     one_shot: bool,
 ) -> NewSessionRequest {
     let req = build_new_session_request(agent_type, cwd, mcp_servers, prompt_suggestions);
@@ -6764,7 +6801,7 @@ fn build_load_session_request(
     session_id: SessionId,
     cwd: &Path,
     mcp_servers: Vec<McpServer>,
-    prompt_suggestions: bool,
+    prompt_suggestions: impl Into<ClaudeSessionOptions>,
 ) -> LoadSessionRequest {
     let mut req = LoadSessionRequest::new(session_id, cwd.to_path_buf());
     if let Some(meta) = claude_raw_sdk_session_meta(agent_type, prompt_suggestions) {
@@ -6786,7 +6823,7 @@ pub(crate) fn build_resume_session_request(
     session_id: SessionId,
     cwd: &Path,
     mcp_servers: Vec<McpServer>,
-    prompt_suggestions: bool,
+    prompt_suggestions: impl Into<ClaudeSessionOptions>,
 ) -> ResumeSessionRequest {
     let mut req = ResumeSessionRequest::new(session_id, cwd.to_path_buf());
     if let Some(meta) = claude_raw_sdk_session_meta(agent_type, prompt_suggestions) {
@@ -7245,6 +7282,8 @@ fn is_executable_file(path: &Path) -> bool {
 struct CompanionFeatureFlags {
     hall: bool,
     hall_pm: bool,
+    /// `peer_*`: gated by this computer's own dispatch switch.
+    hall_peer: bool,
     delegation: bool,
     feedback: bool,
     ask: bool,
@@ -7291,6 +7330,9 @@ fn companion_features_arg(flags: CompanionFeatureFlags) -> Option<String> {
     }
     if flags.hall && flags.hall_pm {
         features.push("hall_pm");
+    }
+    if flags.hall_peer {
+        features.push("hall_peer");
     }
     if flags.delegation {
         features.push("delegation");
@@ -7441,6 +7483,7 @@ where
     let mut flags = CompanionFeatureFlags {
         hall: groups.hall,
         hall_pm: groups.hall_pm,
+        hall_peer: crate::hall::peer::enabled().await,
         delegation: delegation_enabled,
         feedback: feedback_enabled,
         ask: injection.ask.is_enabled().await,
@@ -8544,7 +8587,7 @@ async fn run_connection(
 
             // Fixed for the connection, so every session request below names
             // the same Claude settings (see `claude_raw_sdk_session_meta`).
-            let prompt_suggestions = state.read().await.wants_prompt_suggestions;
+            let prompt_suggestions = state.read().await.claude_session_options();
 
             if let Some(sid) = session_id {
                 // Prefer session/resume when the agent advertises the
@@ -12234,7 +12277,7 @@ async fn handle_fork_or_exit(
     // fork response exactly as before. Neither is worse off than it was before
     // this call existed.
     let resumed = if supports_resume {
-        let prompt_suggestions = state.read().await.wants_prompt_suggestions;
+        let prompt_suggestions = state.read().await.claude_session_options();
         let resume_req = build_resume_session_request(
             agent_type,
             SessionId::new(new_sid.clone()),
@@ -14793,7 +14836,7 @@ async fn run_conversation_loop(
                 // brought; only one landing from now on can be newer than that
                 // handshake (see `SessionState::grok_catalog_broadcast`).
                 state.write().await.grok_catalog_broadcast = None;
-                let prompt_suggestions = state.read().await.wants_prompt_suggestions;
+                let prompt_suggestions = state.read().await.claude_session_options();
                 let result = crate::acp::fork::fork_session(
                     &cx,
                     &sid,
@@ -27540,6 +27583,26 @@ mod tests {
         );
 
         assert!(claude_raw_sdk_session_meta(AgentType::Codex, true).is_none());
+        let sandboxed = claude_raw_sdk_session_meta(
+            AgentType::ClaudeCode,
+            ClaudeSessionOptions {
+                prompt_suggestions: false,
+                sandbox: true,
+            },
+        )
+        .unwrap();
+        let options = &sandboxed["claudeCode"]["options"];
+        assert_eq!(options["promptSuggestions"], false);
+        assert_eq!(options["sandbox"]["enabled"], true);
+        assert_eq!(options["sandbox"]["allowUnsandboxedCommands"], false);
+        assert!(claude_raw_sdk_session_meta(
+            AgentType::Codex,
+            ClaudeSessionOptions {
+                prompt_suggestions: false,
+                sandbox: true,
+            },
+        )
+        .is_none());
         assert!(claude_raw_sdk_session_meta(AgentType::Codex, false).is_none());
         // A session that asks for predicted prompts names nothing else: the
         // adapter turns them on itself.
@@ -37483,11 +37546,17 @@ mod tests {
         // The browser group too — a user who only shares browser tabs still
         // gets a companion.
         assert_eq!(only(|f| f.browser = true), Some("browser".to_string()));
+        assert_eq!(
+            only(|f| f.hall_peer = true),
+            Some("hall_peer".to_string()),
+            "dispatch tools alone are enough to inject the companion"
+        );
         // All on → comma-joined, in the order the companion parses.
         assert_eq!(
             companion_features_arg(CompanionFeatureFlags {
                 hall: false,
                 hall_pm: false,
+                hall_peer: false,
                 delegation: true,
                 feedback: true,
                 ask: true,

@@ -101,7 +101,7 @@ async function renderPage() {
 }
 
 async function openRegistration() {
-  fireEvent.click(screen.getByRole("button", { name: "Register member" }))
+  fireEvent.click(screen.getByRole("button", { name: "Add workspace" }))
   const dialog = screen.getByRole("dialog")
   fireEvent.change(within(dialog).getByLabelText("Name"), {
     target: { value: "New member" },
@@ -134,7 +134,9 @@ describe("member management", () => {
     mocks.previewConfig.mockReturnValue(pending.promise)
     await renderPage()
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Refresh members" }))
+      fireEvent.click(
+        screen.getByRole("button", { name: "Refresh workspaces" })
+      )
     })
     fireEvent.click(screen.getByRole("button", { name: "Preview Reviewer" }))
     const dialog = screen.getByRole("dialog")
@@ -165,10 +167,10 @@ describe("member management", () => {
     const pending = deferred<HallMember>()
     mocks.register.mockReturnValue(pending.promise)
     await renderPage()
-    expect(screen.getByText("No members registered yet.")).toBeInTheDocument()
+    expect(screen.getByText("No workspaces yet.")).toBeInTheDocument()
     const dialog = await openRegistration()
     const submit = within(dialog).getByRole("button", {
-      name: "Register member",
+      name: "Add workspace",
     })
     const form = submit.closest("form")!
     fireEvent.submit(form)
@@ -213,9 +215,9 @@ describe("member management", () => {
     await renderPage()
     fireEvent.click(screen.getByRole("button", { name: "Edit Reviewer" }))
     const dialog = screen.getByRole("dialog")
-    expect(within(dialog).getByLabelText("Member directory")).toHaveAttribute(
-      "readonly"
-    )
+    expect(
+      within(dialog).getByLabelText("Workspace directory")
+    ).toHaveAttribute("readonly")
     fireEvent.change(within(dialog).getByLabelText("Name"), {
       target: { value: "Renamed" },
     })
@@ -269,12 +271,8 @@ describe("member management", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "does not support member management"
     )
-    expect(
-      screen.queryByText("No members registered yet.")
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Register member" })
-    ).toBeDisabled()
+    expect(screen.queryByText("No workspaces yet.")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Add workspace" })).toBeDisabled()
     expect(mocks.register).not.toHaveBeenCalled()
   })
 
@@ -283,17 +281,13 @@ describe("member management", () => {
     mocks.templates.mockRejectedValueOnce(new Error("network"))
     await renderPage()
     expect(screen.getByText("Reviewer")).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Register member" })
-    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Add workspace" })).toBeDisabled()
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Retry templates" }))
     })
     expect(mocks.list).toHaveBeenCalledTimes(1)
     expect(mocks.templates).toHaveBeenCalledTimes(2)
-    expect(
-      screen.getByRole("button", { name: "Register member" })
-    ).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Add workspace" })).toBeEnabled()
   })
 
   it("does not let a slow refresh erase a newly saved member", async () => {
@@ -301,12 +295,14 @@ describe("member management", () => {
     mocks.list.mockResolvedValueOnce([]).mockReturnValueOnce(stale.promise)
     await renderPage()
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Refresh members" }))
+      fireEvent.click(
+        screen.getByRole("button", { name: "Refresh workspaces" })
+      )
     })
     const dialog = await openRegistration()
     await act(async () => {
       fireEvent.click(
-        within(dialog).getByRole("button", { name: "Register member" })
+        within(dialog).getByRole("button", { name: "Add workspace" })
       )
     })
     expect(screen.getByText("New member")).toBeInTheDocument()
@@ -322,7 +318,7 @@ describe("member management", () => {
     const view = await renderPage()
     const dialog = await openRegistration()
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "Register member" })
+      within(dialog).getByRole("button", { name: "Add workspace" })
     )
     mocks.backendId = 2
     await act(async () => {
@@ -332,7 +328,7 @@ describe("member management", () => {
       pending.resolve(member("Old backend member"))
     })
     expect(screen.queryByText("Old backend member")).not.toBeInTheDocument()
-    expect(screen.getByText("No members registered yet.")).toBeInTheDocument()
+    expect(screen.getByText("No workspaces yet.")).toBeInTheDocument()
   })
 
   it("keeps a newer refreshed revision when an older save reply arrives late", async () => {
@@ -344,7 +340,9 @@ describe("member management", () => {
     mocks.update.mockReturnValue(pending.promise)
     await renderPage()
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Refresh members" }))
+      fireEvent.click(
+        screen.getByRole("button", { name: "Refresh workspaces" })
+      )
     })
     fireEvent.click(screen.getByRole("button", { name: "Edit Reviewer" }))
     const dialog = screen.getByRole("dialog")
@@ -404,13 +402,13 @@ describe("member management", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Could not load members"
     )
-    expect(
-      screen.queryByText("No members registered yet.")
-    ).not.toBeInTheDocument()
+    expect(screen.queryByText("No workspaces yet.")).not.toBeInTheDocument()
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Refresh members" }))
+      fireEvent.click(
+        screen.getByRole("button", { name: "Refresh workspaces" })
+      )
     })
-    expect(screen.getByText("No members registered yet.")).toBeInTheDocument()
+    expect(screen.getByText("No workspaces yet.")).toBeInTheDocument()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
@@ -424,7 +422,7 @@ describe("member management", () => {
     const dialog = screen.getByRole("dialog")
     fireEvent.click(within(dialog).getByRole("button", { name: "No project" }))
     fireEvent.click(await screen.findByRole("option", { name: /Project A/ }))
-    expect(within(dialog).getByLabelText("Member directory")).toHaveValue(
+    expect(within(dialog).getByLabelText("Workspace directory")).toHaveValue(
       "/server/member"
     )
     await act(async () => {

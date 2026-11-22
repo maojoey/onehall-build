@@ -58,7 +58,7 @@
       "computer_use": "Uso del ordenador",
       "quick_messages": "Mensajes rápidos",
       "logs": "Registros de ejecución",
-      "hall_members": "Miembros de OneHall",
+      "hall_members": "Espacios de trabajo",
       "hall_tasks": "Team tasks"
     }
   },
@@ -5363,24 +5363,24 @@
       "manage": "Manage remote connections"
     },
     "members": {
-      "title": "Miembros de OneHall",
-      "description": "Gestiona miembros, directorios y plantillas de asistente.",
-      "registry": "Registro de miembros",
-      "inactiveNote": "Cada miembro usa un directorio propio. Los nuevos miembros quedan inactivos.",
+      "title": "Espacios de trabajo",
+      "description": "Las carpetas en las que trabaja este equipo, cada una con su motor. Las reglas de admisión y los envíos usan estos espacios de trabajo.",
+      "registry": "Lista de espacios de trabajo",
+      "inactiveNote": "Cada espacio de trabajo tiene su propio directorio. Los nuevos empiezan con el envío desactivado.",
       "currentServer": "Servidor actual",
-      "register": "Registrar miembro",
-      "editTitle": "Editar miembro",
+      "register": "Añadir espacio de trabajo",
+      "editTitle": "Editar espacio de trabajo",
       "editAria": "Editar {name}",
-      "refresh": "Actualizar miembros",
-      "loading": "Cargando miembros…",
+      "refresh": "Actualizar espacios de trabajo",
+      "loading": "Cargando espacios de trabajo…",
       "loadFailed": "No se pudieron cargar los miembros: {message}",
       "unsupported": "Este servidor aún no admite la gestión de miembros.",
       "templatesFailed": "No se pudieron cargar las plantillas: {message}",
       "retryTemplates": "Reintentar plantillas",
-      "empty": "Aún no hay miembros registrados.",
+      "empty": "Aún no hay espacios de trabajo.",
       "name": "Nombre",
       "role": "Rol",
-      "cwd": "Directorio del miembro",
+      "cwd": "Directorio del espacio de trabajo",
       "browse": "Explorar",
       "template": "Plantilla de asistente",
       "noTemplate": "Sin plantilla",
@@ -5705,7 +5705,10 @@
       "unsupported": "This backend does not support launch reviews. Upgrade this backend to use them.",
       "uncertain": "The operation was not confirmed. Retrying an approval uses the same request: {message}",
       "approvedAt": "Approved: {time}. Ready to dispatch.",
-      "manifestBound": "Los archivos adjuntos están vinculados a esta revisión mediante una huella:"
+      "manifestBound": "Los archivos adjuntos están vinculados a esta revisión mediante una huella:",
+      "intakeRules": "Reglas de admisión",
+      "peerDispatch": "Enviar a sucursales",
+      "advanced": "Avanzado"
     },
     "control": {
       "title": "Run controls",
@@ -5835,6 +5838,81 @@
       "size": "{bytes, number} bytes",
       "unreadable": "No se pudo verificar la lista de archivos adjuntos. No apruebes; actualiza y consulta con la sede.",
       "detailsMissing": "Este servidor no informa la lista de archivos; solo se muestra la huella vinculada."
+    },
+    "intakeRules": {
+      "localOnly": "Las reglas de admisión pertenecen a este equipo; ábrelas en la app de escritorio de OneHall de esta sucursal.",
+      "hint": "Decide una vez qué puede pedir la sede a este equipo. Las solicitudes que cumplen la regla empiezan sin clic; las demás se rechazan con un motivo.",
+      "refresh": "Actualizar",
+      "noSenders": "Aún no hay sedes de confianza.",
+      "sender": "De {name}",
+      "noRule": "Sin regla: las solicitudes esperan en Solicitudes de sucursal.",
+      "workspaces": "Espacios de trabajo que puede usar",
+      "noMembers": "No hay miembros locales.",
+      "memberOff": "desactivado",
+      "workspaceName": "Nombre del espacio de trabajo de {name}",
+      "nameRule": "Los nombres usan letras, dígitos, '.', '_' o '-' (máximo 64).",
+      "tier": "Qué puede hacer el agente sin preguntar",
+      "tiers": {
+        "read_only": {
+          "name": "Solo lectura",
+          "detail": "Leer archivos y ejecutar comandos de solo lectura. Los cambios se rechazan y se anotan en el resultado."
+        },
+        "workspace": {
+          "name": "Permitido dentro del espacio de trabajo",
+          "detail": "Cambiar archivos y ejecutar comandos dentro del espacio de trabajo. Escribir fuera y usar la red se rechaza."
+        },
+        "all": {
+          "name": "Permitir todo",
+          "detail": "Todas las acciones se ejecutan sin preguntar."
+        }
+      },
+      "allWarning": "El texto de la solicitud se convierte aquí en el prompt del agente. Con este nivel, una solicitud engañosa puede ejecutar cualquier comando en tu nombre.",
+      "autoStart": "Iniciar sin clic las solicitudes que cumplen la regla",
+      "enabled": "Regla activa",
+      "maxRunning": "Máximo en ejecución a la vez",
+      "rules": "Reglas para el agente",
+      "rulesPlaceholder": "Por ejemplo: trabaja solo en esta carpeta; detente e informa antes de borrar nada.",
+      "save": "Guardar regla",
+      "saved": "Regla guardada.",
+      "recent": "Solicitudes recientes",
+      "state": {
+        "accepted": "aceptada",
+        "approved": "aprobada, esperando inicio",
+        "started": "iniciada",
+        "manual": "pendiente de ti",
+        "rejected": "rechazada",
+        "failed": "fallida"
+      },
+      "readOwner": "Permitir que lea mis propias sesiones",
+      "readOwnerDetail": "Solo lectura: puede listar y leer las conversaciones que tengo en estos espacios de trabajo, pero no cambiarlas ni continuarlas.",
+      "connectTitle": "Conectar con la sede",
+      "connectHint": "Abre el archivo de conexión que la sede guardó para este equipo. Después, este equipo recogerá el trabajo de la sede por sí mismo; la sede nunca necesita conectarse a él.",
+      "connectedTo": "Recogiendo trabajo de {name} en {url}",
+      "connectSender": "Sede",
+      "connectNewSender": "Una sede nueva…",
+      "connectName": "Nombre de esta sede",
+      "connectAddress": "Dirección de la sede",
+      "connectPlainHttp": "Esta dirección no está cifrada. Úsala solo en una red de confianza, como Tailscale.",
+      "connectChoose": "Elegir archivo de conexión y conectar…",
+      "connectDone": "Conectado. Ya puedes eliminar el archivo de conexión."
+    },
+    "peerDispatch": {
+      "hint": "Decide qué sesiones de esta sede pueden enviar trabajo a las sucursales. Ambos interruptores están apagados hasta que los actives. Cada sucursal decide por sí misma si el trabajo se ejecuta.",
+      "enable": "Permitir que las sesiones envíen trabajo a sucursales",
+      "enableDetail": "Desactivado por defecto. Las sesiones ya abiertas deben volver a conectarse para ver las herramientas.",
+      "sessions": "Sesiones con permiso para enviar trabajo",
+      "noSessions": "Aún no se permite ninguna sesión.",
+      "revoke": "Retirar",
+      "pick": "Elegir una sesión",
+      "allow": "Permitir",
+      "reconnect": "Una sesión permitida aquí puede iniciar, seguir y detener trabajo en cualquier sucursal que confíe en este equipo.",
+      "unknownSession": "Sesión #{id}",
+      "connectTitle": "Conectar una sucursal",
+      "connectHint": "Guarda un archivo de conexión para una sucursal, llévalo a ese equipo (AirDrop, memoria USB o carpeta compartida) y ábrelo allí en Reglas de admisión → Conectar con la sede. Un archivo nuevo reemplaza el anterior de esa sucursal.",
+      "desktopOnly": "Los archivos de conexión solo se pueden guardar desde la aplicación de escritorio de OneHall.",
+      "noBranches": "No hay sucursales registradas.",
+      "makeFile": "Guardar archivo de conexión…",
+      "fileSaved": "Se guardó el archivo de conexión de {name}. Ábrelo en esa sucursal y luego elimínalo."
     }
   },
   "RemoteWorkspace": {

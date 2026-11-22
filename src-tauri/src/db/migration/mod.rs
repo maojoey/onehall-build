@@ -138,6 +138,11 @@ impl MigratorTrait for Migrator {
             Box::new(crate::hall::tasks::runtime::recovery_migration::Migration),
             Box::new(crate::hall::exchange::migration::Migration),
             Box::new(crate::hall::exchange::protocol_migration::Migration),
+            Box::new(crate::hall::branches::grant_migration::Migration),
+            Box::new(crate::hall::branches::pull_migration::Migration),
+            Box::new(crate::hall::branches::pull_turn_migration::Migration),
+            Box::new(crate::hall::peer::migration::Migration),
+            Box::new(crate::hall::branches::owner_migration::Migration),
         ]
     }
 }

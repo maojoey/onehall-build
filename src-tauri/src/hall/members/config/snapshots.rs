@@ -131,6 +131,31 @@ pub async fn hall_save_member_snapshot_core(
     row.record()
 }
 
+/// Freezes the member's current configuration the way the freeze button does,
+/// for work an intake rule starts. `None` when the configuration does not
+/// produce a launchable snapshot.
+pub async fn freeze_current(
+    db: &DatabaseConnection,
+    member_id: &str,
+) -> Result<Option<String>, AppCommandError> {
+    let revision = entity::Entity::find_by_id(member_id)
+        .one(db)
+        .await
+        .map_err(MemberError::Database)?
+        .ok_or(MemberError::NotFound)?
+        .revision;
+    let (member, inputs) = super::load(db, member_id, revision).await?;
+    let check_version = super::combine(&member, inputs).check_version;
+    let (_, frozen) = capture(db, member_id.into(), revision, check_version.clone()).await?;
+    let Some(frozen) = frozen else {
+        return Ok(None);
+    };
+    let version = frozen.summary()?.snapshot_version;
+    hall_save_member_snapshot_core(db, member_id.into(), revision, check_version, version)
+        .await
+        .map(|r| Some(r.snapshot_id))
+}
+
 pub async fn hall_list_member_snapshots_core(
     db: &DatabaseConnection,
     member_id: String,

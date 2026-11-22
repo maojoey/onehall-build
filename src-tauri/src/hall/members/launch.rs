@@ -19,6 +19,10 @@ use std::{
 };
 
 pub(crate) const CODEX_CONFIG: &str = "CODEX_CONFIG";
+/// Host-private launch marker: run Claude Code inside its own OS sandbox
+/// (the "inside the workspace" intake tier). The manager removes it before
+/// the agent environment is built, like [`MODE_ENV`].
+pub(crate) const CLAUDE_SANDBOX_ENV: &str = "ONEHALL_CLAUDE_SANDBOX";
 const PROFILE: &str = "onehall-member";
 const MAX_MANUAL_BYTES: u64 = 256 * 1024;
 const MAX_KEY_BYTES: u64 = 4 * 1024;
@@ -38,6 +42,83 @@ pub(crate) async fn launch_env(
     tokio::task::spawn_blocking(move || launch_env_for(&profile, &decision))
         .await
         .map_err(|_| invalid("Member launch preparation failed"))?
+}
+
+/// What an intake rule's tier (`hall::branches::grant`) changes about a team
+/// launch: the ACP mode, who answers permission cards, and limits. The tier
+/// can only narrow what the member's snapshot already allows.
+pub(crate) struct TierLaunch {
+    pub mode: &'static str,
+    pub permissions: crate::cli_run::PermissionPolicy,
+    pub env: BTreeMap<String, String>,
+}
+
+/// The ACP mode a tier runs in. The engines' own default modes (`auto` for
+/// Claude, `agent` for Codex) let the model allow writes outside the
+/// workspace, so a tier always names its mode. Other engines are refused.
+pub(crate) fn tier_mode(engine: &str, tier: &str) -> Result<&'static str, AppCommandError> {
+    Ok(match (engine, tier) {
+        ("claude_code", "read_only") => "default",
+        ("claude_code", "workspace") => "acceptEdits",
+        ("claude_code", "all") => "bypassPermissions",
+        ("codex", "read_only") => "read-only",
+        ("codex", "workspace") => "workspace-write",
+        ("codex", "all") => "agent-full-access",
+        _ => {
+            return Err(invalid(
+                "Intake rules run Claude Code or Codex members only",
+            ))
+        }
+    })
+}
+
+/// Whether a member can honour a tier below "all". Codex needs the frozen
+/// permission profile (restricted mode): its own `workspace-write` preset
+/// still lets commands write `/tmp`.
+pub(crate) fn tier_supported(p: &LaunchProfile, tier: &str) -> Result<(), AppCommandError> {
+    tier_mode(&p.engine, tier)?;
+    if tier != "all"
+        && p.engine == "codex"
+        && execution_policy::effective_mode(&p.engine, p.execution_mode)
+            != Some(execution_policy::ExecutionMode::Restricted)
+    {
+        return Err(invalid(
+            "This Codex member runs as a local assistant; only the \"allow everything\" tier can start it",
+        ));
+    }
+    Ok(())
+}
+
+/// Narrows `p` to the tier and returns what the launch adds on top.
+pub(crate) fn tier_launch(p: &mut LaunchProfile, tier: &str) -> Result<TierLaunch, AppCommandError> {
+    use crate::cli_run::PermissionPolicy;
+    tier_supported(p, tier)?;
+    let mode = tier_mode(&p.engine, tier)?;
+    let mut env = BTreeMap::new();
+    let permissions = match tier {
+        "read_only" => {
+            p.access.write.clear();
+            p.access.network = "none".into();
+            PermissionPolicy::Reads
+        }
+        "workspace" => {
+            // The rule allows edits anywhere in the workspace, whatever the
+            // member declared; a new member declares no writes at all.
+            p.access.write = vec!["**".into()];
+            p.access.network = "none".into();
+            if p.engine == "claude_code" {
+                // The sandbox auto-allows commands, so it must not be used for
+                // read-only work: a sandboxed `echo > file` needs no card.
+                env.insert(CLAUDE_SANDBOX_ENV.into(), "1".into());
+            }
+            PermissionPolicy::Deny
+        }
+        _ => return Ok(TierLaunch { mode, permissions: PermissionPolicy::Allow, env }),
+    };
+    // Both ACP execution channels stay inside the agent's own process, where
+    // its sandbox and permission rules apply (see `acp::host_tools_policy`).
+    env.insert(HOST_TOOLS_ENV.into(), HOST_TOOLS_AGENT.into());
+    Ok(TierLaunch { mode, permissions, env })
 }
 
 #[cfg(test)]
@@ -572,5 +653,62 @@ mod tests {
         assert_eq!(merged["hooks"]["a"], 1);
         assert_eq!(merged["web_search"], "disabled");
         assert_eq!(runtime["CODEX_PATH"], "/bin/codex");
+    }
+
+    #[test]
+    fn intake_tiers_name_their_mode_policy_and_limits() {
+        use crate::cli_run::PermissionPolicy;
+        let dir = directory();
+        let mut claude = profile(dir.path());
+        claude.engine = "claude_code".into();
+        claude.access = access(&["**"], &["**"], "default", "none");
+
+        let mut p = claude.clone();
+        let t = tier_launch(&mut p, "workspace").unwrap();
+        assert_eq!(t.mode, "acceptEdits");
+        assert_eq!(t.permissions, PermissionPolicy::Deny);
+        assert_eq!(t.env[CLAUDE_SANDBOX_ENV], "1");
+        assert_eq!(t.env[HOST_TOOLS_ENV], HOST_TOOLS_AGENT);
+        assert_eq!(p.access.network, "none");
+
+        // Read-only never gets the sandbox: it would auto-allow `echo > file`.
+        let mut p = claude.clone();
+        let t = tier_launch(&mut p, "read_only").unwrap();
+        assert_eq!((t.mode, t.permissions), ("default", PermissionPolicy::Reads));
+        assert!(!t.env.contains_key(CLAUDE_SANDBOX_ENV));
+        assert!(p.access.write.is_empty());
+
+        let mut p = claude.clone();
+        let t = tier_launch(&mut p, "all").unwrap();
+        assert_eq!((t.mode, t.permissions), ("bypassPermissions", PermissionPolicy::Allow));
+        assert!(t.env.is_empty());
+        assert_eq!(p.access, claude.access);
+
+        // A member that declared no writes can still edit its workspace.
+        let mut codex = profile(dir.path());
+        codex.access = access(&["**"], &[], "default", "none");
+        let t = tier_launch(&mut codex, "workspace").unwrap();
+        assert_eq!(t.mode, "workspace-write");
+        assert_eq!(codex.access.write, vec!["**".to_string()]);
+
+        let mut codex = profile(dir.path());
+        codex.access = access(&["**"], &["**"], "default", "none");
+        let t = tier_launch(&mut codex, "read_only").unwrap();
+        assert_eq!(t.mode, "read-only");
+        assert!(codex.access.write.is_empty());
+        assert_eq!(codex.access.network, "none");
+    }
+
+    #[test]
+    fn a_local_assistant_codex_member_needs_the_allow_everything_tier() {
+        let dir = directory();
+        let mut p = profile(dir.path());
+        p.execution_mode = Some(execution_policy::ExecutionMode::LocalAssistant);
+        assert!(tier_launch(&mut p.clone(), "workspace").is_err());
+        assert!(tier_launch(&mut p.clone(), "read_only").is_err());
+        assert_eq!(tier_launch(&mut p, "all").unwrap().mode, "agent-full-access");
+        let mut other = profile(dir.path());
+        other.engine = "gemini".into();
+        assert!(tier_launch(&mut other, "all").is_err());
     }
 }

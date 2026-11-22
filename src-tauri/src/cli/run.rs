@@ -262,6 +262,7 @@ pub(super) fn start_request(
         open: args.open,
         worktree,
         output_schema: prepared.output_schema.clone(),
+        resume: None,
     }
 }
 

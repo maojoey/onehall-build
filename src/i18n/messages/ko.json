@@ -58,7 +58,7 @@
       "computer_use": "컴퓨터 사용",
       "quick_messages": "빠른 메시지",
       "logs": "실행 로그",
-      "hall_members": "OneHall 구성원",
+      "hall_members": "작업 공간",
       "hall_tasks": "Team tasks"
     }
   },
@@ -5363,24 +5363,24 @@
       "manage": "Manage remote connections"
     },
     "members": {
-      "title": "OneHall 구성원",
-      "description": "구성원, 전용 디렉터리와 도우미 템플릿을 관리합니다.",
-      "registry": "구성원 명부",
-      "inactiveNote": "각 구성원은 별도 디렉터리를 사용하며 등록 후에는 비활성 상태입니다.",
+      "title": "작업 공간",
+      "description": "이 컴퓨터가 작업하는 폴더와 각 폴더의 엔진입니다. 접수 규칙과 작업 전송은 이 작업 공간을 사용합니다.",
+      "registry": "작업 공간 목록",
+      "inactiveNote": "각 작업 공간은 별도의 디렉터리를 사용합니다. 새 작업 공간은 작업 전송이 꺼진 상태로 시작합니다.",
       "currentServer": "현재 서버",
-      "register": "구성원 등록",
-      "editTitle": "구성원 편집",
+      "register": "작업 공간 추가",
+      "editTitle": "작업 공간 편집",
       "editAria": "{name} 편집",
-      "refresh": "구성원 새로 고침",
-      "loading": "구성원 불러오는 중…",
+      "refresh": "작업 공간 새로고침",
+      "loading": "작업 공간 불러오는 중…",
       "loadFailed": "구성원을 불러올 수 없습니다: {message}",
       "unsupported": "이 백엔드는 아직 구성원 관리를 지원하지 않습니다.",
       "templatesFailed": "템플릿을 불러올 수 없습니다: {message}",
       "retryTemplates": "템플릿 다시 시도",
-      "empty": "등록된 구성원이 없습니다.",
+      "empty": "아직 작업 공간이 없습니다.",
       "name": "이름",
       "role": "역할",
-      "cwd": "구성원 디렉터리",
+      "cwd": "작업 공간 디렉터리",
       "browse": "찾아보기",
       "template": "도우미 템플릿",
       "noTemplate": "템플릿 없음",
@@ -5705,7 +5705,10 @@
       "unsupported": "This backend does not support launch reviews. Upgrade this backend to use them.",
       "uncertain": "The operation was not confirmed. Retrying an approval uses the same request: {message}",
       "approvedAt": "Approved: {time}. Ready to dispatch.",
-      "manifestBound": "첨부 파일은 지문으로 이 검토에 연결되어 있습니다:"
+      "manifestBound": "첨부 파일은 지문으로 이 검토에 연결되어 있습니다:",
+      "intakeRules": "접수 규칙",
+      "peerDispatch": "지부로 보내기",
+      "advanced": "고급"
     },
     "control": {
       "title": "Run controls",
@@ -5835,6 +5838,81 @@
       "size": "{bytes, number}바이트",
       "unreadable": "첨부 파일 목록을 검증할 수 없습니다. 승인하지 말고 새로 고친 뒤 본부와 확인하세요.",
       "detailsMissing": "이 서버는 파일 목록을 제공하지 않으며, 연결된 지문만 표시합니다."
+    },
+    "intakeRules": {
+      "localOnly": "접수 규칙은 이 컴퓨터에 속합니다. 이 분당의 OneHall 데스크톱 앱에서 수정하세요.",
+      "hint": "본부가 이 컴퓨터에 무엇을 시킬 수 있는지 한 번 정합니다. 규칙에 맞는 요청은 클릭 없이 시작되고, 벗어나는 요청은 이유와 함께 거절됩니다.",
+      "refresh": "새로 고침",
+      "noSenders": "아직 신뢰하는 본부가 없습니다.",
+      "sender": "{name}에서",
+      "noRule": "규칙 없음: 요청은 '분당 요청'에서 기다립니다.",
+      "workspaces": "사용할 수 있는 작업 공간",
+      "noMembers": "로컬 멤버가 없습니다.",
+      "memberOff": "꺼짐",
+      "workspaceName": "{name}의 작업 공간 이름",
+      "nameRule": "이름은 영문자, 숫자, '.', '_', '-'만 사용하며 최대 64자입니다.",
+      "tier": "에이전트가 묻지 않고 할 수 있는 일",
+      "tiers": {
+        "read_only": {
+          "name": "읽기 전용",
+          "detail": "파일 읽기와 읽기 전용 명령. 변경은 거절되고 결과에 기록됩니다."
+        },
+        "workspace": {
+          "name": "작업 공간 안에서 자동 허용",
+          "detail": "작업 공간 안에서 파일 변경과 명령 실행. 다른 곳 쓰기와 네트워크는 거절됩니다."
+        },
+        "all": {
+          "name": "모두 자동 허용",
+          "detail": "모든 동작을 묻지 않고 실행합니다."
+        }
+      },
+      "allWarning": "요청 내용은 여기서 에이전트의 프롬프트가 됩니다. 이 단계에서는 오해를 부르는 요청이 당신의 권한으로 어떤 명령이든 실행할 수 있습니다.",
+      "autoStart": "규칙에 맞는 요청을 클릭 없이 시작",
+      "enabled": "규칙 사용",
+      "maxRunning": "동시에 실행할 최대 수",
+      "rules": "에이전트 규칙",
+      "rulesPlaceholder": "예: 이 폴더 안에서만 작업하고, 무엇이든 삭제하기 전에는 멈추고 보고하기.",
+      "save": "규칙 저장",
+      "saved": "규칙을 저장했습니다.",
+      "recent": "최근 요청",
+      "state": {
+        "accepted": "접수됨",
+        "approved": "승인됨, 시작 대기",
+        "started": "시작됨",
+        "manual": "직접 처리 필요",
+        "rejected": "거절됨",
+        "failed": "실패"
+      },
+      "readOwner": "내 세션 읽기를 허용",
+      "readOwnerDetail": "읽기 전용: 이 작업 공간에 있는 내 대화를 나열하고 읽을 수 있지만, 수정하거나 이어서 보낼 수 없습니다.",
+      "connectTitle": "본부에 연결",
+      "connectHint": "본부가 이 컴퓨터용으로 저장한 연결 파일을 엽니다. 이후 이 컴퓨터가 직접 본부에서 작업을 가져오며, 본부가 이 컴퓨터에 접속할 필요는 없습니다.",
+      "connectedTo": "{name}({url})에서 작업을 가져오는 중",
+      "connectSender": "본부",
+      "connectNewSender": "새 본부…",
+      "connectName": "이 본부의 이름",
+      "connectAddress": "본부 주소",
+      "connectPlainHttp": "이 주소는 암호화되지 않습니다. Tailscale 같은 신뢰할 수 있는 네트워크에서만 사용하세요.",
+      "connectChoose": "연결 파일 선택 후 연결…",
+      "connectDone": "연결되었습니다. 이제 연결 파일을 삭제해도 됩니다."
+    },
+    "peerDispatch": {
+      "hint": "이 본부의 어떤 세션이 지부에 작업을 보낼 수 있는지 정합니다. 두 스위치는 켜기 전까지 꺼져 있습니다. 작업을 실행할지는 지부가 자체 규칙으로 결정합니다.",
+      "enable": "세션이 지부로 작업을 보내도록 허용",
+      "enableDetail": "기본값은 꺼짐입니다. 이미 열려 있는 세션은 다시 연결해야 도구가 보입니다.",
+      "sessions": "작업 전송이 허용된 세션",
+      "noSessions": "허용된 세션이 아직 없습니다.",
+      "revoke": "회수",
+      "pick": "세션 선택",
+      "allow": "허용",
+      "reconnect": "여기서 허용된 세션은 이 컴퓨터를 신뢰하는 모든 지부에서 작업을 시작하고, 확인하고, 중지할 수 있습니다.",
+      "unknownSession": "세션 #{id}",
+      "connectTitle": "지부 연결",
+      "connectHint": "지부용 연결 파일을 저장해 그 컴퓨터로 옮긴 뒤(AirDrop, USB, 공유 폴더) 거기서 「접수 규칙 → 본부에 연결」로 여세요. 새 파일은 그 지부의 이전 파일을 대체합니다.",
+      "desktopOnly": "연결 파일은 OneHall 데스크톱 앱에서만 저장할 수 있습니다.",
+      "noBranches": "등록된 지부가 없습니다.",
+      "makeFile": "연결 파일 저장…",
+      "fileSaved": "{name}의 연결 파일을 저장했습니다. 그 지부에서 연 다음 파일을 삭제하세요."
     }
   },
   "RemoteWorkspace": {

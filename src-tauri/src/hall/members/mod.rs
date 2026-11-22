@@ -29,7 +29,10 @@ pub(crate) mod snapshot_migration;
 
 pub use config::hall_save_member_config_core;
 pub use config::{hall_check_member_core, MemberCheckReport};
-pub use config::{hall_list_member_snapshots_core, hall_save_member_snapshot_core, SnapshotRecord};
+pub use config::{
+    freeze_current, hall_list_member_snapshots_core, hall_save_member_snapshot_core,
+    SnapshotRecord,
+};
 pub use config::{hall_preview_member_config_core, MemberConfigPreview};
 pub use config::{hall_preview_member_config_draft_core, MemberConfigDraftPreview};
 pub use config::{hall_preview_member_execution_core, MemberExecutionPreview};

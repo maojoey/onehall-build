@@ -172,4 +172,6 @@ mod original_040_restore_tests;
 
 pub mod branches;
 
+pub mod peer;
+
 pub mod exchange;

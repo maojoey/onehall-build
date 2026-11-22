@@ -703,7 +703,7 @@ impl Coordinator {
             }
             tx.commit().await.map_err(storage_error)?;
         }
-        let proof = self.port.confirm_exit(b).await?;
+        let mut proof = self.port.confirm_exit(b).await?;
         if let Some(report) = self.port.exit_observation(b).await {
             if report.attempt_id != c.attempt_id
                 || report.scope_hash != b.owner.digest()
@@ -732,7 +732,30 @@ impl Coordinator {
             .await
             .map_err(storage_error)?;
             tx.commit().await.map_err(storage_error)?;
-            if !report.complete
+            // macOS cannot see descendants that left the process group. For
+            // work started by an intake rule, every process the run knew of
+            // having exited is enough; otherwise each run would wait for the
+            // owner and block its workspace.
+            if proof.is_none()
+                && report.reason == "descendant_coverage_unconfirmed"
+                && report.root_reaped
+                && report.known_reaped == report.known_processes
+                && report.pending_spawns == 0
+                && report.coverage == "macos_process_group_best_effort"
+                && crate::hall::tasks::review::intake_tier(&self.host.db, &c.task_id)
+                    .await?
+                    .is_some()
+            {
+                proof = Some(ExitEvidence {
+                    owner: b.owner.clone(),
+                    lease_id: b.lease_id.clone(),
+                    run_id: b.run_id.clone(),
+                    connection_id: b.connection_id.clone(),
+                    confirmed_at: report.observed_at,
+                });
+            }
+            if proof.is_none()
+                && !report.complete
                 && report.root_reaped
                 && matches!(
                     report.coverage.as_str(),

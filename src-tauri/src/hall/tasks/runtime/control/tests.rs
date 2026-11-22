@@ -360,3 +360,37 @@ async fn orphan_api_checks_revision_attempt_and_exact_replay() {
         409
     );
 }
+
+/// Files `task` as work an intake rule started, as the branch intake does.
+async fn intake_run(db: &sea_orm::DatabaseConnection, task: &str) {
+    use sea_orm::ConnectionTrait;
+    for statement in [
+        "INSERT INTO hall_branch_trust(issuer_id,name,credential_hash,enabled,revision,created_at,updated_at) VALUES('hq','HQ','x',1,1,'t','t')",
+        "INSERT INTO hall_branch_inbox(issuer_id,dispatch_id,request_hash,member_ref,title,description,status,revision,created_at,updated_at) VALUES('hq','d','h','m','t','d','accepted',2,'t','t')",
+        "INSERT INTO hall_branch_grant(grant_id,issuer_id,tier,auto_start,rules,max_running,enabled,revision,created_at,updated_at) VALUES('g','hq','workspace',1,'',2,1,1,'t','t')",
+    ] {
+        db.execute_unprepared(statement).await.unwrap();
+    }
+    db.execute(sea_orm::Statement::from_sql_and_values(
+        sea_orm::DbBackend::Sqlite,
+        "INSERT INTO hall_branch_grant_run(issuer_id,dispatch_id,grant_id,grant_revision,tier,task_id,state,reason,created_at,updated_at) VALUES('hq','d','g',1,'workspace',?,'started','','t','t')",
+        vec![task.into()],
+    ))
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn an_intake_run_whose_known_processes_all_exited_is_finished_on_macos() {
+    let (dir, c, s, f) = setup(true).await;
+    let id = queued(&s, dir.path(), "intake").await;
+    let running = c.dispatch(id.clone(), 2).await.unwrap();
+    intake_run(c.co.database(), &id).await;
+    f.best_effort.store(true, Ordering::SeqCst);
+    f.exited.store(true, Ordering::SeqCst);
+    c.cancel(id.clone(), running.task.revision).await.unwrap();
+    let done = c.refresh(id.clone()).await.unwrap();
+    assert_eq!(done.runtimes[0].stage, "terminal");
+    assert!(done.runtimes[0].exit_confirmed_at.is_some());
+    assert_eq!(done.task.status, "cancelled");
+}

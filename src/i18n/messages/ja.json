@@ -58,7 +58,7 @@
       "computer_use": "コンピューター操作",
       "quick_messages": "クイックメッセージ",
       "logs": "実行ログ",
-      "hall_members": "OneHall メンバー",
+      "hall_members": "ワークスペース",
       "hall_tasks": "Team tasks"
     }
   },
@@ -5363,24 +5363,24 @@
       "manage": "Manage remote connections"
     },
     "members": {
-      "title": "OneHall メンバー",
-      "description": "メンバー、専用ディレクトリ、アシスタントテンプレートを管理します。",
-      "registry": "メンバー一覧",
-      "inactiveNote": "各メンバーは専用ディレクトリを使います。登録後は無効のままです。",
+      "title": "ワークスペース",
+      "description": "このコンピューターで作業するフォルダーと、それぞれのエンジンです。受付ルールと依頼はこのワークスペースを使います。",
+      "registry": "ワークスペース一覧",
+      "inactiveNote": "各ワークスペースは専用のディレクトリを持ちます。新しいワークスペースは依頼の受け付けがオフで始まります。",
       "currentServer": "現在のサーバー",
-      "register": "メンバーを登録",
-      "editTitle": "メンバーを編集",
+      "register": "ワークスペースを追加",
+      "editTitle": "ワークスペースを編集",
       "editAria": "{name}を編集",
-      "refresh": "一覧を更新",
-      "loading": "メンバーを読み込み中…",
+      "refresh": "ワークスペースを更新",
+      "loading": "ワークスペースを読み込み中…",
       "loadFailed": "メンバーを読み込めません：{message}",
       "unsupported": "このバックエンドはまだメンバー管理に対応していません。",
       "templatesFailed": "テンプレートを読み込めません：{message}",
       "retryTemplates": "テンプレートを再試行",
-      "empty": "登録済みのメンバーはいません。",
+      "empty": "ワークスペースはまだありません。",
       "name": "名前",
       "role": "役割",
-      "cwd": "メンバーディレクトリ",
+      "cwd": "ワークスペースのディレクトリ",
       "browse": "参照",
       "template": "アシスタントテンプレート",
       "noTemplate": "テンプレートなし",
@@ -5705,7 +5705,10 @@
       "unsupported": "This backend does not support launch reviews. Upgrade this backend to use them.",
       "uncertain": "The operation was not confirmed. Retrying an approval uses the same request: {message}",
       "approvedAt": "Approved: {time}. Ready to dispatch.",
-      "manifestBound": "添付ファイルはフィンガープリントでこのレビューに紐づいています："
+      "manifestBound": "添付ファイルはフィンガープリントでこのレビューに紐づいています：",
+      "intakeRules": "受付ルール",
+      "peerDispatch": "支部へ依頼",
+      "advanced": "詳細"
     },
     "control": {
       "title": "Run controls",
@@ -5835,6 +5838,81 @@
       "size": "{bytes, number} バイト",
       "unreadable": "添付ファイルの一覧を検証できません。承認せず、更新して本部に確認してください。",
       "detailsMissing": "このサーバーはファイル一覧を返しません。紐付けられたフィンガープリントのみ表示します。"
+    },
+    "intakeRules": {
+      "localOnly": "受付ルールはこのコンピューターのものです。この分堂の OneHall デスクトップアプリで編集してください。",
+      "hint": "本部がこのコンピューターに何をさせてよいかを一度決めます。ルールに合う依頼はクリックなしで始まり、外れる依頼は理由付きで拒否されます。",
+      "refresh": "更新",
+      "noSenders": "信頼済みの本部はまだありません。",
+      "sender": "{name} から",
+      "noRule": "ルール未設定：依頼は「分堂の受信」で待機します。",
+      "workspaces": "使えるワークスペース",
+      "noMembers": "ローカルのメンバーがいません。",
+      "memberOff": "停止中",
+      "workspaceName": "{name} のワークスペース名",
+      "nameRule": "名前は英数字、「.」「_」「-」のみ、64 文字まで。",
+      "tier": "エージェントが確認なしでできること",
+      "tiers": {
+        "read_only": {
+          "name": "読み取りのみ",
+          "detail": "ファイルの読み取りと読み取り専用コマンド。変更は拒否され、結果に記録されます。"
+        },
+        "workspace": {
+          "name": "ワークスペース内は自動許可",
+          "detail": "ワークスペース内でファイル変更とコマンド実行。外への書き込みとネットワークは拒否されます。"
+        },
+        "all": {
+          "name": "すべて自動許可",
+          "detail": "すべての操作を確認なしで実行します。"
+        }
+      },
+      "allWarning": "依頼の文章はここでのエージェントへのプロンプトになります。この段階では、誤解を招く依頼があなたとして任意のコマンドを実行できます。",
+      "autoStart": "ルールに合う依頼をクリックなしで開始",
+      "enabled": "ルールを有効にする",
+      "maxRunning": "同時実行数の上限",
+      "rules": "エージェントへの決まり",
+      "rulesPlaceholder": "例：このフォルダーの中だけで作業する。何かを削除する前は止まって報告する。",
+      "save": "ルールを保存",
+      "saved": "ルールを保存しました。",
+      "recent": "最近の依頼",
+      "state": {
+        "accepted": "受け付け済み",
+        "approved": "承認済み・開始待ち",
+        "started": "開始済み",
+        "manual": "あなたの判断待ち",
+        "rejected": "拒否",
+        "failed": "失敗"
+      },
+      "readOwner": "自分のセッションの閲覧を許可する",
+      "readOwnerDetail": "読み取り専用：これらのワークスペースにある私の会話を一覧して読めますが、変更や続きの送信はできません。",
+      "connectTitle": "本部に接続",
+      "connectHint": "本部がこのコンピューター用に保存した接続ファイルを開きます。以後、このコンピューターが自分で本部から作業を取りに行きます。本部からこちらへ接続できる必要はありません。",
+      "connectedTo": "{name}（{url}）から作業を取得中",
+      "connectSender": "本部",
+      "connectNewSender": "新しい本部…",
+      "connectName": "この本部の名前",
+      "connectAddress": "本部のアドレス",
+      "connectPlainHttp": "このアドレスは暗号化されていません。Tailscale など信頼できるネットワークでのみ使ってください。",
+      "connectChoose": "接続ファイルを選んで接続…",
+      "connectDone": "接続しました。接続ファイルは削除してかまいません。"
+    },
+    "peerDispatch": {
+      "hint": "この本部のどのセッションが支部に作業を依頼できるかを決めます。2つのスイッチは、オンにするまでオフです。作業を実行するかどうかは、支部が自分のルールで決めます。",
+      "enable": "セッションが支部へ作業を依頼できるようにする",
+      "enableDetail": "初期設定ではオフです。すでに開いているセッションは、再接続するまでツールが見えません。",
+      "sessions": "依頼を許可したセッション",
+      "noSessions": "許可したセッションはまだありません。",
+      "revoke": "取り消す",
+      "pick": "セッションを選択",
+      "allow": "許可",
+      "reconnect": "ここで許可したセッションは、このコンピューターを信頼するすべての支部で作業を開始・確認・停止できます。",
+      "unknownSession": "セッション #{id}",
+      "connectTitle": "支部を接続",
+      "connectHint": "支部用の接続ファイルを保存し、そのコンピューターへ持っていき（AirDrop、USB メモリ、共有フォルダー）、そこで「受付ルール → 本部に接続」から開きます。新しいファイルはその支部の以前のファイルを置き換えます。",
+      "desktopOnly": "接続ファイルは OneHall デスクトップアプリでのみ保存できます。",
+      "noBranches": "登録された支部はありません。",
+      "makeFile": "接続ファイルを保存…",
+      "fileSaved": "{name} の接続ファイルを保存しました。その支部で開いてから、ファイルを削除してください。"
     }
   },
   "RemoteWorkspace": {

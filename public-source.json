@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sourceCommit": "4792e7e13bf4a0c7b62bbc8f089631a148a12125",
-  "version": "0.39.9",
+  "sourceCommit": "062ff5e4c9ca2afcf1b3ad0019f8952731997070",
+  "version": "0.40.0",
   "files": [
     {
       "mode": "100644",
@@ -192,13 +192,13 @@
     {
       "mode": "100644",
       "path": "onehall.release.json",
-      "sha256": "a355011a08245e8c3d9d41733585568e6bfc0e314782db92bda523c29a55241e",
+      "sha256": "328f36efc1bcf9bc03445f634e73c22dfa6ccf11f1615f26e7d59e5f8dc7d1e0",
       "size": 311
     },
     {
       "mode": "100644",
       "path": "package.json",
-      "sha256": "27a2a65d163cc7131242cf6fa2693495e632b8d2e2048bf316a7568b40f4b79a",
+      "sha256": "129a000c9bf35a269fb2d54aa68c0928cfec54a601925b435323831500f40d50",
       "size": 5290
     },
     {
@@ -318,13 +318,13 @@
     {
       "mode": "100644",
       "path": "src-tauri/Cargo.lock",
-      "sha256": "8acbebc918b0f2f713bd7e393bec6a757a63e98f4a58ae69fbd72014a1d2aea5",
+      "sha256": "38b39142a50e734ffa8122d4cc6e6ebf20e613456f1d7f0953ff90fe9a82e5e6",
       "size": 226144
     },
     {
       "mode": "100644",
       "path": "src-tauri/Cargo.toml",
-      "sha256": "9253146735ca0495acb4c9c092661cf88e1e5992955f88d688df347be6a9d5fd",
+      "sha256": "68618db9956aef8a4158f601880fe111b2412b25d3fac76f69d84e3a7e575c53",
       "size": 19754
     },
     {
@@ -1578,8 +1578,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/acp/connection.rs",
-      "sha256": "1353b870b0190e351cd718eaafc7cdf9145c65352d2be31ecd702b9443a27127",
-      "size": 1948733
+      "sha256": "f9bc396b90ee8b5648fbc47c87d08fb9398a6382ee739abb0f413f8cca5b3130",
+      "size": 1951437
     },
     {
       "mode": "100644",
@@ -1626,8 +1626,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/acp/delegation/companion.rs",
-      "sha256": "0f945cbc3fdad87429c6da2d654cd2d2e79c0abeaf88bc1731f5bc5868ea91f2",
-      "size": 358069
+      "sha256": "51de5fba7d71797c5f61fc4b3a519da1590898583d3c3b53c6cb4275aee6e7e8",
+      "size": 359801
     },
     {
       "mode": "100644",
@@ -1644,8 +1644,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/acp/delegation/listener.rs",
-      "sha256": "b064addb04fb5bdf92af8c1d4cc093a2b9d765ec695489ed1857d61c8e8e47b7",
-      "size": 206282
+      "sha256": "03c4d6403c191d9faff8515166a015546f59dfee1b4647a1971f714f33847913",
+      "size": 210763
     },
     {
       "mode": "100644",
@@ -1728,8 +1728,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/acp/fork.rs",
-      "sha256": "d47d6d4e5e3101a111edd1a00632764105c883cc1a9649a051ac7dc6c457c840",
-      "size": 31035
+      "sha256": "270c6a15b03ebf9608f3161e49fd29651121a6429680a8bc1e63c6f863f0d914",
+      "size": 31137
     },
     {
       "mode": "100644",
@@ -1770,8 +1770,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/acp/manager.rs",
-      "sha256": "b0560a03fce3b34d3d626672839f54dafbf49e762a3d3dc5f025c68fc1254b74",
-      "size": 469328
+      "sha256": "fe3919d8e0c89524087759c471222c442707a518f430835973ee2b35664f03c3",
+      "size": 471557
     },
     {
       "mode": "100644",
@@ -1866,8 +1866,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/acp/session_state.rs",
-      "sha256": "709ad6439787226ffd54a0ed4413989bf7cdeedb67ebf4418da59df7dbabc0dd",
-      "size": 273862
+      "sha256": "a414042b4f07a9601c97a99a4487c9701e52ae57a38d5af95ddb86913b5cb9b1",
+      "size": 274436
     },
     {
       "mode": "100644",
@@ -1998,8 +1998,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/bin/codeg_server.rs",
-      "sha256": "a470e80c9990fac76dfa004faddbc3b7f28ea4766d0435f6cca6eb9318c8caca",
-      "size": 45958
+      "sha256": "c13d4fe1012cb469dc61485d7aac4861d23203357a75717ebba7c75035774570",
+      "size": 46407
     },
     {
       "mode": "100644",
@@ -2382,8 +2382,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/cli/run.rs",
-      "sha256": "6c1119fdc19b0709c7af2ec0de0253b58f408b08c7d06b2718a0c737bb1d0416",
-      "size": 41343
+      "sha256": "6a4cb12c4743ebd7ad28f0b0677561cf9655cd036a4b47fc822d15189a01ebbe",
+      "size": 41365
     },
     {
       "mode": "100644",
@@ -2472,8 +2472,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/cli_run/service.rs",
-      "sha256": "e6f313c07ae6d210d688ce3c6bd8292a51bb9606faff8cc4ace08961c714b5f4",
-      "size": 190523
+      "sha256": "fae4f73192141ad5a79a63db8ffa4bd04f427b352c44952731c8be74804679c7",
+      "size": 194681
     },
     {
       "mode": "100644",
@@ -2484,8 +2484,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/cli_run/wire.rs",
-      "sha256": "71acbbdb0f802ba9724d4c69f540487f952d54b26679bc0fa204671add4cfce7",
-      "size": 31609
+      "sha256": "6ff01b85fb555e86a6fcca6f1668b1c96160ca10015802d1d0786507982ed6b8",
+      "size": 32076
     },
     {
       "mode": "100644",
@@ -3714,8 +3714,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/db/migration/mod.rs",
-      "sha256": "6a539e1159063bba8a0e392d1be8cf507c271aea0f1e3a45c9dccb9459e9a531",
-      "size": 8981
+      "sha256": "d4f7ab89621adf22f6a2acddb117f874f6e9d6438b470d7840305f337de51a12",
+      "size": 9339
     },
     {
       "mode": "100644",
@@ -3978,14 +3978,14 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/branches/api.rs",
-      "sha256": "06686281e0c718b4e6bc8e9d30d1619b85f04ded99d49e3e1bbb050443c8ea92",
-      "size": 5229
+      "sha256": "d32c0456d6f38cf69667063b95c88e70ed08d6d54518e4a1f3fb7eaffb01a369",
+      "size": 8439
     },
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/branches/api_tests.rs",
-      "sha256": "c6417a858cb803825d0f1b40cc8da06f8bcfbe33f975a73afde7d54bff0a2835",
-      "size": 2430
+      "sha256": "d9e82e6831b90ac4b280dcb72c482cd58c1e9db89afd9eba72a8643dab9b2522",
+      "size": 5267
     },
     {
       "mode": "100644",
@@ -4026,8 +4026,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/branches/desktop.rs",
-      "sha256": "4e760cffb3b2469990b4dc28eb87bebb43c2e869b8618f7303a6bc9ef81c52e6",
-      "size": 5105
+      "sha256": "6c2b6ceb9e2d776f711f04223b355fc1e53a5f3e52a246627bd4f1b6d27467be",
+      "size": 8536
     },
     {
       "mode": "100644",
@@ -4079,6 +4079,24 @@
     },
     {
       "mode": "100644",
+      "path": "src-tauri/src/hall/branches/grant.rs",
+      "sha256": "38381004f9f9ea1a8f9988b956ee879c7111ee74187526e8e80c403bf183122c",
+      "size": 25785
+    },
+    {
+      "mode": "100644",
+      "path": "src-tauri/src/hall/branches/grant_migration.rs",
+      "sha256": "97a7158b2decac681a32c6c560030311a7cc17777db4b8aa708aa22ebb0f8022",
+      "size": 3370
+    },
+    {
+      "mode": "100644",
+      "path": "src-tauri/src/hall/branches/grant_tests.rs",
+      "sha256": "76750eeb33a962e3d87700015420e1cb8bf62ce53480c9566060bbb121f48bf3",
+      "size": 11833
+    },
+    {
+      "mode": "100644",
       "path": "src-tauri/src/hall/branches/inbox.rs",
       "sha256": "4fb594fd15058facc69b01718425de880fb244716cdaa3557d830684435d696d",
       "size": 10096
@@ -4104,8 +4122,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/branches/local.rs",
-      "sha256": "edeedf01a2836773e72f11176414a752c7b156b74d69a469ad011b3bb0e61467",
-      "size": 14528
+      "sha256": "d44e15535a179b45a0c692f6d94e7c2db6bcd28b475b95a8d5b9e41d20d9a7bc",
+      "size": 24983
     },
     {
       "mode": "100644",
@@ -4116,8 +4134,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/branches/mod.rs",
-      "sha256": "82977272017ed51cd6cb44f41455c3c51f3228c2338deff3f5cc1a70e3235dec",
-      "size": 1171
+      "sha256": "617b93529f8100284f1f34faa3a1907ca0a1961ec448b1a042a5ff3860c78d4e",
+      "size": 1478
     },
     {
       "mode": "100644",
@@ -4133,9 +4151,63 @@
     },
     {
       "mode": "100644",
+      "path": "src-tauri/src/hall/branches/owner.rs",
+      "sha256": "a0d371dc8392482ed95227a8b4e2edd29eff3fcb0e4904f6d266001084fbbedf",
+      "size": 6824
+    },
+    {
+      "mode": "100644",
+      "path": "src-tauri/src/hall/branches/owner_migration.rs",
+      "sha256": "8079af58b360827ab3d96ca21ff94c2fcf34fc2359b8527b8f3033adfcc1e8bd",
+      "size": 1038
+    },
+    {
+      "mode": "100644",
       "path": "src-tauri/src/hall/branches/policy.rs",
       "sha256": "e15213711f30e1008f7b4c228f55eaf8e95c1e0e84a28fa2783634d5c1f10659",
       "size": 8908
+    },
+    {
+      "mode": "100644",
+      "path": "src-tauri/src/hall/branches/pull.rs",
+      "sha256": "cae8a117ad2184e5d9278a36eb699317ca6aa21de508581a97dcc13fbd245268",
+      "size": 20573
+    },
+    {
+      "mode": "100644",
+      "path": "src-tauri/src/hall/branches/pull_migration.rs",
+      "sha256": "4d91def1c4c0aa8bd6db1525d11efc8186d369fbf45072b9d329e239c39f50a1",
+      "size": 3839
+    },
+    {
+      "mode": "100644",
+      "path": "src-tauri/src/hall/branches/pull_tests.rs",
+      "sha256": "736a4903b876df8eb3714bdca85fd3b9a928b324023b3eb3265dc5984abfa117",
+      "size": 15351
+    },
+    {
+      "mode": "100644",
+      "path": "src-tauri/src/hall/branches/pull_turn_migration.rs",
+      "sha256": "cbf26efaf9d8a7cec5e1ae6343dd17ea5889a57430b33e59b50ebcf2b381a6c8",
+      "size": 1450
+    },
+    {
+      "mode": "100644",
+      "path": "src-tauri/src/hall/branches/pull_wire.rs",
+      "sha256": "c36d5086833e77f1ea692c9dfca5f29e2fec138a47b01b55de762174fed988c6",
+      "size": 3962
+    },
+    {
+      "mode": "100644",
+      "path": "src-tauri/src/hall/branches/puller.rs",
+      "sha256": "a0e3e0d0028951398947843ed86a990b9af9a355b22dfaa8c8dc36d86a9eaa48",
+      "size": 30254
+    },
+    {
+      "mode": "100644",
+      "path": "src-tauri/src/hall/branches/puller_tests.rs",
+      "sha256": "a40a6d534c189dab5803d1a7cbac19a178ce4956890667a22d50cdba925f4380",
+      "size": 29127
     },
     {
       "mode": "100644",
@@ -4200,8 +4272,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/branches/trust.rs",
-      "sha256": "69361c8998779318f2cb77d4a6ceb8fe8c37c177e45e7fdfc680b509f421cc63",
-      "size": 5511
+      "sha256": "744f8e5611e64c0c847d3d715299445caeb87dc2f4765ed0ec3ceb74525f918a",
+      "size": 6356
     },
     {
       "mode": "100644",
@@ -4392,8 +4464,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/members/config/mod.rs",
-      "sha256": "ba6d7e982297daa3a24bc55ba0e8e4ac008f6bbaab3014533a9fcfeb2787b622",
-      "size": 8709
+      "sha256": "704cfdbdea49f8d5fa616b4e5db5faa2f3816d2f35002ed713f684828e58aecb",
+      "size": 8729
     },
     {
       "mode": "100644",
@@ -4416,8 +4488,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/members/config/snapshots.rs",
-      "sha256": "79a4f10b9b2710c34ce60c5b1e6184115700545ad1c147a35d7d6e49eeab41d3",
-      "size": 7813
+      "sha256": "1eb4bdd7d78396c2b49599b8d3b82f9e1a95a86c7b4f615812f6cb87b57d3fe1",
+      "size": 8822
     },
     {
       "mode": "100644",
@@ -4464,8 +4536,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/members/launch.rs",
-      "sha256": "1317bfb897f61b61c515b4a74730361881ef2eaf20731375d0dd222cd3d3fe75",
-      "size": 23211
+      "sha256": "8088dc2e2c1063f51d671eb6d0723fc25b412ff025dbda79bf3ffd8ab6a567ad",
+      "size": 29390
     },
     {
       "mode": "100644",
@@ -4476,8 +4548,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/members/mod.rs",
-      "sha256": "4c30f1abc7a82cdec47281b2d4bd155b80f46d41f65424d6021d476f583ac4ea",
-      "size": 12977
+      "sha256": "0f8479f30e5960cff742916f856263e7064216ac7478742b504b89e1d205bd61",
+      "size": 13004
     },
     {
       "mode": "100644",
@@ -4548,14 +4620,32 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/mod.rs",
-      "sha256": "b825a43fd08f4c630f3b89032791f13ac7cfe4c966837bf989e90dd60c4be7a8",
-      "size": 5090
+      "sha256": "2da5620a37b1b723feae6d8219e4de3fbe63c57a3eb21e3a3e02fc574c37add5",
+      "size": 5105
     },
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/original_040_restore_tests.rs",
       "sha256": "c2ce44413d8027260783c4ee53cd4f37844c15cb8e648ae9ae1da08bd11f7762",
       "size": 12460
+    },
+    {
+      "mode": "100644",
+      "path": "src-tauri/src/hall/peer/migration.rs",
+      "sha256": "c3c9462efc207732c77f91cbf36b07beb06ddac366356d8c4c3bc3f3ce9af562",
+      "size": 1388
+    },
+    {
+      "mode": "100644",
+      "path": "src-tauri/src/hall/peer/mod.rs",
+      "sha256": "eb7e2dad34c9be312df49db4b4235ee10d467cce2c90152942bc3e3c71f213ee",
+      "size": 19814
+    },
+    {
+      "mode": "100644",
+      "path": "src-tauri/src/hall/peer/tests.rs",
+      "sha256": "3baf3ae9ae0e88e2900e7f0acecf9762654f0c55bee8f18b8abcec6499c99ecd",
+      "size": 9011
     },
     {
       "mode": "100644",
@@ -4626,8 +4716,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/tasks/review/mod.rs",
-      "sha256": "566261267b007a13f1529730f777849645d3109fb336eca147fafa5f5bc78116",
-      "size": 14449
+      "sha256": "4cac16cb30dbe4a060222e7a1274799c7ce430a4eb55eb6ec2d6e628dc5a28f4",
+      "size": 17855
     },
     {
       "mode": "100644",
@@ -4650,14 +4740,14 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/tasks/runtime/control.rs",
-      "sha256": "f8b7bed1d10979c1a5ec244529d5d9ab513d7a2a1b0431e5315288bf5c6421ef",
-      "size": 18903
+      "sha256": "0e7473558ae8fef96829c271c59fee3d53e8972a29adc0dd22ac640d7e25f0c0",
+      "size": 18997
     },
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/tasks/runtime/control/tests.rs",
-      "sha256": "20b00562aaf16b49f6629d58a07b6849f46116161fa541c6f211c5c55043c6a4",
-      "size": 13036
+      "sha256": "8f36092e378b72c6d84547bbd8ab1377f6dc660813698af08f7f0dd0a430495b",
+      "size": 14855
     },
     {
       "mode": "100644",
@@ -4752,8 +4842,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/tasks/runtime/lifecycle.rs",
-      "sha256": "55f3692ae0374eb47f32e4bdaacd5f63526b3ba58f0d7163682b433765ee92c6",
-      "size": 34805
+      "sha256": "1a40bf1b4eef1703d76ce210a84a3ab3fb4eff012d6b320b06b373dd75ab05d7",
+      "size": 35935
     },
     {
       "mode": "100644",
@@ -4770,8 +4860,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/tasks/runtime/port.rs",
-      "sha256": "a2bd4a257b02ef7ddd11b9e7c16b24ae962c2a5ae0e1419b131a9c25b57d0684",
-      "size": 14300
+      "sha256": "d86feef51305181581c99c991c8bc5e659290fc8155ee563340d4f7e885db9fd",
+      "size": 15679
     },
     {
       "mode": "100644",
@@ -4848,8 +4938,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/hall/team/mcp.rs",
-      "sha256": "b8fc61d7900219f859e372f11a88183a7900e23d2ab93084c899655991c3b07c",
-      "size": 4221
+      "sha256": "849d266d126e51fc564e5313c49bbc79fa086aa125849cb45631f40fc42f5756",
+      "size": 4291
     },
     {
       "mode": "100644",
@@ -4902,8 +4992,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/lib.rs",
-      "sha256": "4ebc88f96240515999dd476cb96b3782bfae5019767a8b6dbb0730c140548b15",
-      "size": 133493
+      "sha256": "0518cb47770e8365d1849fc6cb921d0a5192fc37b4b2179974790716969343d2",
+      "size": 134395
     },
     {
       "mode": "100644",
@@ -5760,8 +5850,8 @@
     {
       "mode": "100644",
       "path": "src-tauri/src/web/router.rs",
-      "sha256": "7c53911586e38880506af684dc063ee1018ae424f693bfeb7da1d0ad06335a9b",
-      "size": 82790
+      "sha256": "84c6fae9ba4c4b1c9544d62267466af9a9bd77065c0cef72167b7edbdcc97e6c",
+      "size": 82893
     },
     {
       "mode": "100644",
@@ -5826,7 +5916,7 @@
     {
       "mode": "100644",
       "path": "src-tauri/tauri.conf.json",
-      "sha256": "9b7467c9978f80520eca3b24b40afd4eefb23be3bc7f58e8318390489d67ece2",
+      "sha256": "7eeab2a917eba16b04e5bb57e8486387a0703ed38299b710adaa05dc3ef8ae11",
       "size": 1598
     },
     {
@@ -8723,6 +8813,18 @@
     },
     {
       "mode": "100644",
+      "path": "src/components/hall/branches/intake-rules.test.tsx",
+      "sha256": "6652a5cb4d3b1224608dcf37727e61d33e266ed1210e633b9c2e560eb5ae47db",
+      "size": 6813
+    },
+    {
+      "mode": "100644",
+      "path": "src/components/hall/branches/intake-rules.tsx",
+      "sha256": "57de20d88a81b42de37ab05cf1030d1b0ae39e464c7ba4746e8255bd5c81d7ea",
+      "size": 15624
+    },
+    {
+      "mode": "100644",
       "path": "src/components/hall/branches/local-inbox.test.tsx",
       "sha256": "a257af2ff1bbe2f3f50bae5d013e18c1b9da0cfef1101463d726717d753d5be8",
       "size": 9144
@@ -8732,6 +8834,18 @@
       "path": "src/components/hall/branches/local-inbox.tsx",
       "sha256": "dfd4375b7ab1b900746d795855b7d308d1cb9119d29afb81c7789d93cb7955ba",
       "size": 9033
+    },
+    {
+      "mode": "100644",
+      "path": "src/components/hall/branches/peer-dispatch.test.tsx",
+      "sha256": "c09bd5d7d40f8755020436a14750b4dfae78a794770c9256b4b974d7028edcd4",
+      "size": 3628
+    },
+    {
+      "mode": "100644",
+      "path": "src/components/hall/branches/peer-dispatch.tsx",
+      "sha256": "0d22e5a10b31c99b2f1b77e9db4fc6353813f58191651a745272d9b3a73ba5f2",
+      "size": 8091
     },
     {
       "mode": "100644",
@@ -8850,14 +8964,14 @@
     {
       "mode": "100644",
       "path": "src/components/hall/members/members-settings.ssr.test.tsx",
-      "sha256": "040a11ca6c5f029d296d29fe287c0807eb1240367abf553e64f5473fde7003ed",
-      "size": 1042
+      "sha256": "53f9af3c7c4cb44b791ae143d7fe283be9014586adbcd0607abadb5efd6c8c87",
+      "size": 1037
     },
     {
       "mode": "100644",
       "path": "src/components/hall/members/members-settings.test.tsx",
-      "sha256": "37358f6b84c513c12881c1bedd11f5446b4217ab6670d0e6eec392cde955c7ee",
-      "size": 18734
+      "sha256": "d76dc6762b4757fc31efd9329acd51d1cc3df3931d3c8d9f791c98eee8dd42e9",
+      "size": 18702
     },
     {
       "mode": "100644",
@@ -8940,14 +9054,14 @@
     {
       "mode": "100644",
       "path": "src/components/hall/tasks/team-workbench.test.tsx",
-      "sha256": "2e1c09bc61f86035b08044692e524979a27cc65b8fd81319416ad63289ded70e",
-      "size": 2535
+      "sha256": "e885108229de8a4f8e51c0e81cc0a04b93576924562198dd774125a21d6bd78a",
+      "size": 3406
     },
     {
       "mode": "100644",
       "path": "src/components/hall/tasks/team-workbench.tsx",
-      "sha256": "75c3c33b82063a2de1bd6172aab71d76759031752cb2d1068edc5278d3b3eca2",
-      "size": 2950
+      "sha256": "0644e9aa4da01864866c0274b91ad239a2f2d19cda31e212b6c8ac81fca2678b",
+      "size": 3598
     },
     {
       "mode": "100644",
@@ -13350,62 +13464,62 @@
     {
       "mode": "100644",
       "path": "src/i18n/messages/ar.json",
-      "sha256": "fe7bf391ee87af5775079dcc5f7bc6743de9e93b413ca42dd301be1308876b44",
-      "size": 577461
+      "sha256": "1ea490c714db9a3a3096d3c5a7fb79424e9684b8c2877cf2b789271918cba56d",
+      "size": 583473
     },
     {
       "mode": "100644",
       "path": "src/i18n/messages/de.json",
-      "sha256": "09ab6ffbf069b66669e2616cae971d1747771d88436a5acc69aaddb23164944a",
-      "size": 488267
+      "sha256": "01733daab1e1690706705f2ace6ac6881bb356fb1ed63df7ee7fd12650c18441",
+      "size": 493220
     },
     {
       "mode": "100644",
       "path": "src/i18n/messages/en.json",
-      "sha256": "150a7f87f1789495888b4085d0532c058b9014c64eaab2d998add58cccf033ca",
-      "size": 436622
+      "sha256": "287f94f0ac4bfff3e6ec4ffcf80ba0402b830da9bfd82102ca3f3617bd9788c4",
+      "size": 441084
     },
     {
       "mode": "100644",
       "path": "src/i18n/messages/es.json",
-      "sha256": "f5e7566da1713565aed96d16a590f572105dc82bf25737cfc6868a413022db0b",
-      "size": 481775
+      "sha256": "50a192733944083046923012d9af3be9f390a22911cbaf0ceb4ebe0fa7c9ae88",
+      "size": 486780
     },
     {
       "mode": "100644",
       "path": "src/i18n/messages/fr.json",
-      "sha256": "6aa158cd6c087a23a373e32a9dbd511479db78c0a21782a4f90f2dca1c7c2094",
-      "size": 498668
+      "sha256": "debf33654bc3ad1b2561a952dd4d5c8e716d7e817fcff137d73f00d6440442c8",
+      "size": 503893
     },
     {
       "mode": "100644",
       "path": "src/i18n/messages/ja.json",
-      "sha256": "9c032502a7a2c920b392513153ed9804718257f2ee6ada78b55a76b3ceb8abe6",
-      "size": 550711
+      "sha256": "ce6abde1ba5c30517e2f9d20b0e682d92607d9516d961c93dee6db3b1612dcdf",
+      "size": 556510
     },
     {
       "mode": "100644",
       "path": "src/i18n/messages/ko.json",
-      "sha256": "aa3afb9c7f40793ed5a60932c8854609b7109f4b90134f0b7cc12bb0c6e45a17",
-      "size": 497764
+      "sha256": "b72b20e57ffe3a544a08d27dba29493fa79bbe407dcc9e9f7b5558d4a15743f4",
+      "size": 502919
     },
     {
       "mode": "100644",
       "path": "src/i18n/messages/pt.json",
-      "sha256": "0259172b5b5bb760ceaf39b53072b2798bf688cd473f199aac0b3d464494f1b0",
-      "size": 476872
+      "sha256": "7333b09f06f4225a89768fbe53471a3a6e61683fb38e8f1b8c8bc57625a98a02",
+      "size": 481762
     },
     {
       "mode": "100644",
       "path": "src/i18n/messages/zh-CN.json",
-      "sha256": "5637b6f5b73ee37f8c246d4e48bb9f454fc2efb2daf8f62e7803a345ab233891",
-      "size": 424955
+      "sha256": "e1cde1a55a08b800eb222bdfed8f7b89580586594f4e0f4f0c9df77df6a5e35b",
+      "size": 429302
     },
     {
       "mode": "100644",
       "path": "src/i18n/messages/zh-TW.json",
-      "sha256": "a8866074082c50a4b1b9f53bdab9e014314e6f411fa2b0e12a3792ea0de46eac",
-      "size": 428064
+      "sha256": "c89ef453ed5701b96dc9af49f2287cd57a104f0f56fc568d286ec9ea0980c3ee",
+      "size": 432419
     },
     {
       "mode": "100644",
@@ -15113,6 +15227,12 @@
     },
     {
       "mode": "100644",
+      "path": "src/lib/hall/intake-rules.ts",
+      "sha256": "b92a6e7bb1510955d6ff3124fb7c7dceb35d61547e42f7167bb3eac40c082454",
+      "size": 3300
+    },
+    {
+      "mode": "100644",
       "path": "src/lib/hall/mailbox.test.ts",
       "sha256": "505f33829335f814633b640f9a58b3b25aebafad12095b670eb1bca2096dc2cf",
       "size": 1419
@@ -15134,6 +15254,12 @@
       "path": "src/lib/hall/members.ts",
       "sha256": "690c36a640c631b617c40be291f866aa6671bbe6a059ed6fe2bbcb08fcceedb2",
       "size": 10758
+    },
+    {
+      "mode": "100644",
+      "path": "src/lib/hall/peer.ts",
+      "sha256": "6528b9ebcf89eb2609479904fc0410f36880fdc0e6cb6f36d3a9dc302d3ea532",
+      "size": 1536
     },
     {
       "mode": "100644",

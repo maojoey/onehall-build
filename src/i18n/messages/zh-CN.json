@@ -58,7 +58,7 @@
       "computer_use": "电脑操作",
       "quick_messages": "快捷消息",
       "logs": "运行日志",
-      "hall_members": "一堂成员",
+      "hall_members": "工作区",
       "hall_tasks": "团队任务"
     }
   },
@@ -5383,24 +5383,24 @@
       "manage": "管理远端连接"
     },
     "members": {
-      "title": "一堂成员",
-      "description": "管理成员、独立目录和助手模板引用。",
-      "registry": "成员名册",
-      "inactiveNote": "每位成员使用独立目录，登记后保持未启用。",
+      "title": "工作区",
+      "description": "本机干活用的文件夹，每个配一个引擎。接单规则和派活都按这些工作区来。",
+      "registry": "工作区列表",
+      "inactiveNote": "每个工作区使用独立目录，新添加的工作区默认不接活。",
       "currentServer": "当前服务",
-      "register": "登记成员",
-      "editTitle": "编辑成员",
+      "register": "添加工作区",
+      "editTitle": "编辑工作区",
       "editAria": "编辑{name}",
-      "refresh": "刷新成员",
-      "loading": "正在加载成员…",
+      "refresh": "刷新工作区",
+      "loading": "正在加载工作区…",
       "loadFailed": "成员加载失败：{message}",
       "unsupported": "当前后端尚不支持成员管理。",
       "templatesFailed": "助手模板加载失败：{message}",
       "retryTemplates": "重试模板",
-      "empty": "还没有登记成员。",
+      "empty": "还没有工作区。",
       "name": "名称",
       "role": "角色",
-      "cwd": "成员目录",
+      "cwd": "工作区目录",
       "browse": "浏览",
       "template": "助手模板",
       "noTemplate": "不使用模板",
@@ -5725,7 +5725,10 @@
       "unsupported": "当前堂务不支持启动计划审阅，升级此堂务后可用。",
       "uncertain": "操作结果尚未确认；重试审批会复用同一请求：{message}",
       "approvedAt": "已批准：{time}，可以派发。",
-      "manifestBound": "附件已按指纹绑定到本次审核："
+      "manifestBound": "附件已按指纹绑定到本次审核：",
+      "intakeRules": "接单规则",
+      "peerDispatch": "派活给分堂",
+      "advanced": "高级"
     },
     "control": {
       "title": "运行控制",
@@ -5855,6 +5858,81 @@
       "size": "{bytes, number} 字节",
       "unreadable": "附带文件清单无法核验。请勿批准，刷新后与总堂核对。",
       "detailsMissing": "此服务器未提供文件清单，只显示绑定的指纹。"
+    },
+    "intakeRules": {
+      "localOnly": "接单规则属于这台电脑，请在本分堂的一堂桌面端修改。",
+      "hint": "一次说好总堂可以让这台电脑做什么。符合规则的请求自动开工；超出规则的直接拒绝并写明原因。",
+      "refresh": "刷新",
+      "noSenders": "还没有信任的总堂。",
+      "sender": "来自 {name}",
+      "noRule": "还没有规则：请求会留在“分堂收件”等你处理。",
+      "workspaces": "可以使用的工作区",
+      "noMembers": "本机没有成员。",
+      "memberOff": "已停用",
+      "workspaceName": "{name} 的工作区名",
+      "nameRule": "名称只能用字母、数字、“.”、“_”、“-”，最多 64 个字符。",
+      "tier": "智能体不用问就能做什么",
+      "tiers": {
+        "read_only": {
+          "name": "只读",
+          "detail": "读文件、跑只读命令。改动一律拒绝，并写进结果。"
+        },
+        "workspace": {
+          "name": "工作区内自动允许",
+          "detail": "在工作区里改文件、跑命令。写到别处和联网会被拒绝。"
+        },
+        "all": {
+          "name": "全部自动允许",
+          "detail": "所有动作都不询问。"
+        }
+      },
+      "allWarning": "请求的文字会成为这里智能体的提示词。选这一档，一条误导性的请求就能以你的身份运行任何命令。",
+      "autoStart": "符合规则的请求自动开工",
+      "enabled": "规则生效",
+      "maxRunning": "最多同时运行",
+      "rules": "给智能体的规矩",
+      "rulesPlaceholder": "例如：只在本目录工作；删除任何东西前先停下来说明。",
+      "save": "保存规则",
+      "saved": "规则已保存。",
+      "recent": "最近的请求",
+      "state": {
+        "accepted": "已接受",
+        "approved": "已批准，等待开工",
+        "started": "已开工",
+        "manual": "留给你处理",
+        "rejected": "已拒绝",
+        "failed": "失败"
+      },
+      "readOwner": "允许它读我自己的会话",
+      "readOwnerDetail": "只读：它可以列出并阅读我在这些工作区里的对话，但不能修改或接着聊。",
+      "connectTitle": "连接总堂",
+      "connectHint": "打开总堂为这台电脑保存的连接文件。之后这台电脑会自己去总堂取活，总堂不需要能连进来。",
+      "connectedTo": "正在从 {name}（{url}）取活",
+      "connectSender": "总堂",
+      "connectNewSender": "新的总堂…",
+      "connectName": "这个总堂的名字",
+      "connectAddress": "总堂地址",
+      "connectPlainHttp": "这个地址没有加密。只在可信的网络（比如 Tailscale）里使用。",
+      "connectChoose": "选择连接文件并连接…",
+      "connectDone": "已连接。现在可以删除连接文件了。"
+    },
+    "peerDispatch": {
+      "hint": "决定这个总堂上哪些会话可以给分堂派活。两道开关默认都是关的，打开后才生效。分堂仍会按自己的规则决定这件活能不能运行。",
+      "enable": "允许会话给分堂派活",
+      "enableDetail": "默认关闭。已经打开的会话需要重新连接，才会看到这些工具。",
+      "sessions": "允许派活的会话",
+      "noSessions": "还没有允许任何会话。",
+      "revoke": "收回",
+      "pick": "选择一个会话",
+      "allow": "允许",
+      "reconnect": "在这里被允许的会话，可以向所有信任本机的分堂发起、跟进和停止工作。",
+      "unknownSession": "会话 #{id}",
+      "connectTitle": "连接分堂",
+      "connectHint": "为分堂保存一个连接文件，把它带到那台电脑上（隔空投送、U 盘或共享文件夹），在那里打开「接单规则 → 连接总堂」。新文件会替换这个分堂之前的文件。",
+      "desktopOnly": "连接文件只能在 OneHall 桌面应用里保存。",
+      "noBranches": "还没有登记分堂。",
+      "makeFile": "保存连接文件…",
+      "fileSaved": "已保存 {name} 的连接文件。到那台分堂上打开它，然后删除这个文件。"
     }
   },
   "RemoteWorkspace": {

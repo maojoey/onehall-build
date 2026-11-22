@@ -592,6 +592,11 @@ async fn async_main(
                 state.connection_manager.hall_registry(),
             ).with_exchange(state.exchange.clone())))
             .expect("new listener team tools");
+        listener
+            .install_peer(Arc::new(codeg_lib::hall::peer::PeerService::new(
+                state.db.conn.clone(),
+            )))
+            .expect("new listener peer tools");
         // Bind through the service handle rather than a bare `listener.run`
         // spawn: it keeps the bind error and the accept-loop handle around, so
         // the workspace status indicator can report why the broker socket is
@@ -741,6 +746,14 @@ async fn async_main(
     // its own socket (below), so a server that fails to start publishes none.
     state.cli_runs.spawn_background();
     state.hall_control.spawn_background();
+    codeg_lib::hall::branches::grant::spawn_worker(
+        state.db.conn.clone(),
+        state.hall_control.clone(),
+    );
+    codeg_lib::hall::branches::puller::spawn_worker(
+        state.db.conn.clone(),
+        state.hall_control.clone(),
+    );
 
     // Work-task engine (mirrors lib.rs setup): manual pipeline, event-bus
     // settlement, merging git-truth recovery. One per process.

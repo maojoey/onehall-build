@@ -2244,6 +2244,9 @@ pub fn build_router_with_proxy_auth(
             state.db.conn.clone(),
             state.exchange.clone(),
         ))
+        .merge(crate::hall::branches::pull_wire::routes(
+            state.db.conn.clone(),
+        ))
         .fallback_service(static_files)
         .layer(html_rewrite)
         .layer(cors)

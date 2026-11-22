@@ -483,6 +483,9 @@ pub struct SessionState {
     /// at creation by [`owner_composes_prompts`]. Backend-internal — not
     /// serialized, not carried on `to_snapshot()`.
     pub wants_prompt_suggestions: bool,
+    /// onehall: this team run keeps Claude Code inside its own OS sandbox
+    /// (the "inside the workspace" intake tier). Fixed at creation.
+    pub hall_claude_sandbox: bool,
     /// Claude Code's Remote Control while it is on (`AcpEvent::RemoteControl`):
     /// the session can be continued from claude.ai/code or a phone. It lives
     /// in the agent CLI, so the idle sweeps leave the connection alone while
@@ -823,6 +826,14 @@ pub enum TurnStatusWriter {
 pub const RECENT_CLIENT_MESSAGE_IDS_CAP: usize = 32;
 
 impl SessionState {
+    /// The Claude session options every request of this connection names.
+    pub(crate) fn claude_session_options(&self) -> crate::acp::connection::ClaudeSessionOptions {
+        crate::acp::connection::ClaudeSessionOptions {
+            prompt_suggestions: self.wants_prompt_suggestions,
+            sandbox: self.hall_claude_sandbox,
+        }
+    }
+
     /// onehall: true when `id` is a `client_message_id` this connection already
     /// accepted (see [`SessionState::recent_client_message_ids`]).
     pub fn has_accepted_client_message_id(&self, id: &str) -> bool {
@@ -914,6 +925,7 @@ impl SessionState {
             usage: None,
             prompt_suggestion: None,
             wants_prompt_suggestions,
+            hall_claude_sandbox: false,
             remote_control: None,
             selectors_ready: false,
             last_error: None,

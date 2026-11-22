@@ -48,9 +48,25 @@ pub struct LaunchReview {
     /// stored before this field existed still compare equal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exchange_manifest: Option<crate::hall::exchange::ExchangeManifest>,
+    /// The intake rule tier a branch rule approved this task under
+    /// (`hall::branches::grant`). Omitted otherwise, so earlier plans keep
+    /// their exact hash. When set, `mode` is the tier's mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intake_tier: Option<String>,
+    /// The earlier conversation this task goes on in: a follow-up message of
+    /// a pulled session. Omitted otherwise, so earlier plans keep their hash.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<ResumeRef>,
     pub plan_hash: String,
     pub real_execution_allowed: bool,
     pub admission: String,
+}
+/// A conversation and its agent session, continued rather than begun anew.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ResumeRef {
+    pub conversation_id: i32,
+    pub session_id: String,
 }
 fn denied() -> AppCommandError {
     AppCommandError::permission_denied(
@@ -91,6 +107,14 @@ async fn build<C: ConnectionTrait>(
         return Err(denied());
     }
     let p = snapshot_launch_profile(db, &t.member_id, &t.snapshot_id).await?;
+    let intake_tier = intake_tier(db, &t.task_id).await?;
+    let mode = match &intake_tier {
+        Some(tier) => {
+            crate::hall::members::launch::tier_supported(&p, tier)?;
+            crate::hall::members::launch::tier_mode(&p.engine, tier)?.to_owned()
+        }
+        None => p.mode.clone(),
+    };
     #[derive(FromQueryResult)]
     struct Current {
         revision: i64,
@@ -132,13 +156,15 @@ async fn build<C: ConnectionTrait>(
         description: t.description,
         cwd: p.cwd,
         engine: m.engine,
-        mode: p.mode,
+        mode,
         options: p.config,
         brief: p.brief,
         execution_mode: p.execution_mode,
         capabilities: p.capabilities,
         exchange_manifest_digest: manifest_digest(db, &t.task_id).await?,
         exchange_manifest: None,
+        intake_tier,
+        resume: resume_ref(db, &t.task_id).await?,
         plan_hash: String::new(),
         real_execution_allowed: false,
         admission: "closed_pending_native_b10_and_human_scope".into(),
@@ -155,6 +181,70 @@ async fn build<C: ConnectionTrait>(
         plan.exchange_manifest = Some(shown);
     }
     Ok(plan)
+}
+/// The tier frozen when an intake rule accepted this task, if one did.
+pub(crate) async fn intake_tier<C: ConnectionTrait>(
+    db: &C,
+    task: &str,
+) -> Result<Option<String>, AppCommandError> {
+    if db
+        .query_one(Statement::from_string(
+            DbBackend::Sqlite,
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='hall_branch_grant_run'",
+        ))
+        .await
+        .map_err(storage_error)?
+        .is_none()
+    {
+        return Ok(None);
+    }
+    let Some(row) = db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "SELECT tier FROM hall_branch_grant_run WHERE task_id=?",
+            vec![task.to_owned().into()],
+        ))
+        .await
+        .map_err(storage_error)?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(row.try_get("", "tier").map_err(storage_error)?))
+}
+/// The conversation a follow-up message continues, frozen when it was accepted.
+async fn resume_ref<C: ConnectionTrait>(
+    db: &C,
+    task: &str,
+) -> Result<Option<ResumeRef>, AppCommandError> {
+    for table in ["hall_branch_grant_run", "hall_pull_turn"] {
+        if db
+            .query_one(Statement::from_sql_and_values(
+                DbBackend::Sqlite,
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                vec![table.into()],
+            ))
+            .await
+            .map_err(storage_error)?
+            .is_none()
+        {
+            return Ok(None);
+        }
+    }
+    let Some(row) = db
+        .query_one(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            "SELECT t.resume_conversation AS conversation,t.resume_session AS session              FROM hall_branch_grant_run g JOIN hall_pull_turn t              ON t.issuer_id=g.issuer_id AND t.dispatch_id=g.dispatch_id WHERE g.task_id=?",
+            vec![task.to_owned().into()],
+        ))
+        .await
+        .map_err(storage_error)?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(ResumeRef {
+        conversation_id: row.try_get("", "conversation").map_err(storage_error)?,
+        session_id: row.try_get("", "session").map_err(storage_error)?,
+    }))
 }
 /// Digest of the attached manifest, but only once every input byte has been
 /// verified and stored. Until then the plan cannot be built, approved or launched.

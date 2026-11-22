@@ -136,6 +136,7 @@ pub trait AgentLauncher: Send + Sync {
         mode: Option<String>,
         config: BTreeMap<String, String>,
         seed: RootSeed,
+        resume: Option<String>,
     ) -> Result<String, CliError>;
 }
 
@@ -176,6 +177,7 @@ impl AgentLauncher for ManagerLauncher {
         mode: Option<String>,
         config: BTreeMap<String, String>,
         seed: RootSeed,
+        resume: Option<String>,
     ) -> Result<String, CliError> {
         self.manager
             .spawn_cli_root(
@@ -187,6 +189,7 @@ impl AgentLauncher for ManagerLauncher {
                 mode,
                 config,
                 seed,
+                resume,
             )
             .await
             .map_err(|e| CliError::execution("agent_spawn_failed", e.to_string()))
@@ -804,6 +807,12 @@ impl CliRunService {
         req: StartRequest,
     ) -> Result<StartResponse, CliError> {
         let prompt = prompt_blocks(&req.prompt)?;
+        if req.resume.is_some() && run.host_activation.is_none() {
+            return Err(CliError::usage(
+                "resume_unsupported",
+                "only a team run can continue an earlier session",
+            ));
+        }
         let output_schema = match &req.output_schema {
             Some(schema) => Some(Arc::new(
                 OutputSchema::compile(schema.clone())
@@ -902,6 +911,24 @@ impl CliRunService {
             .as_ref()
             .map_or_else(|| workspace.clone(), |w| w.workspace.clone());
 
+        if let Some(r) = &req.resume {
+            // The conversation it continues must be this workspace's, with
+            // this agent: a session cannot move to another.
+            let held = conversation_service::get_by_id(&self.db.conn, r.conversation_id)
+                .await
+                .map_err(|_| {
+                    CliError::execution(
+                        "resume_conversation_missing",
+                        "the conversation to continue no longer exists",
+                    )
+                })?;
+            if held.folder_id != folder.id || held.agent_type != agent_type {
+                return Err(CliError::execution(
+                    "resume_conversation_mismatch",
+                    "the conversation to continue belongs to another workspace or agent",
+                ));
+            }
+        }
         if let Some(schema) = &output_schema {
             run.inner.lock().await.output_schema = Some(Arc::clone(schema));
             Self::report_refusals(run, schema);
@@ -927,6 +954,7 @@ impl CliRunService {
                 mode_pref,
                 config_prefs,
                 seed,
+                req.resume.as_ref().map(|r| r.session_id.clone()),
             )
             .await?;
         let Some(state) = self.manager.get_state(&connection_id).await else {
@@ -974,28 +1002,34 @@ impl CliRunService {
             Some(w) => self.worktree_folder(folder.id, w).await?,
             None => folder.id,
         };
-        let conversation_id = crate::commands::conversations::create_conversation_core(
-            &self.db.conn,
-            folder_id,
-            agent_type,
-            title,
-        )
-        .await
-        .map_err(|e| CliError::execution("conversation_create_failed", e.to_string()))?;
-        if locked_title {
+        let conversation_id = match &req.resume {
+            // A follow-up turn goes on in the conversation it continues.
+            Some(r) => r.conversation_id,
+            None => crate::commands::conversations::create_conversation_core(
+                &self.db.conn,
+                folder_id,
+                agent_type,
+                title,
+            )
+            .await
+            .map_err(|e| CliError::execution("conversation_create_failed", e.to_string()))?,
+        };
+        if locked_title && req.resume.is_none() {
             if let Err(e) = conversation_service::lock_title(&self.db.conn, conversation_id).await {
                 tracing::warn!("[cli] run {}: could not lock the title: {e}", run.id);
             }
         }
         // Marked as the command line's, for the sidebar.
-        if let Err(e) = conversation_service::set_source(
-            &self.db.conn,
-            conversation_id,
-            conversation::SOURCE_CLI,
-        )
-        .await
-        {
-            tracing::warn!("[cli] run {}: could not mark the conversation: {e}", run.id);
+        if req.resume.is_none() {
+            if let Err(e) = conversation_service::set_source(
+                &self.db.conn,
+                conversation_id,
+                conversation::SOURCE_CLI,
+            )
+            .await
+            {
+                tracing::warn!("[cli] run {}: could not mark the conversation: {e}", run.id);
+            }
         }
         crate::commands::conversations::emit_conversation_upsert(
             &self.emitter,
@@ -3281,6 +3315,8 @@ mod tests {
         commands: Arc<StdMutex<Vec<(String, String)>>>,
         changed: Arc<Notify>,
         spawned: StdMutex<Vec<String>>,
+        /// The session each spawn was asked to continue.
+        resumed: StdMutex<Vec<Option<String>>>,
         /// Installed on the connection's state at spawn, with
         /// `selectors_ready`, when present.
         options: Option<Vec<SessionConfigOptionInfo>>,
@@ -3346,7 +3382,9 @@ mod tests {
             _mode: Option<String>,
             _config: BTreeMap<String, String>,
             seed: RootSeed,
+            resume: Option<String>,
         ) -> Result<String, CliError> {
+            self.resumed.lock().unwrap().push(resume);
             if let Some(gate) = &self.gate {
                 let _ = gate.acquire().await.expect("gate").forget();
             }
@@ -3439,6 +3477,7 @@ mod tests {
                 commands: Arc::new(StdMutex::new(Vec::new())),
                 changed: Arc::new(Notify::new()),
                 spawned: StdMutex::new(Vec::new()),
+                resumed: StdMutex::new(Vec::new()),
                 options: script.options,
                 answer: script
                     .answer
@@ -3492,6 +3531,7 @@ mod tests {
                 open: false,
                 worktree: None,
                 output_schema: None,
+                resume: None,
             }
         }
 
@@ -4991,5 +5031,56 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_team_run_can_continue_a_conversation_and_no_other_run_can() {
+        let h = Harness::new().await;
+        // An ordinary run has no business continuing someone's session.
+        let plain_id = h.svc.reserve().unwrap().run_id;
+        let mut plain = h.request(&plain_id, PermissionPolicy::Wait);
+        plain.resume = Some(wire::ResumeSession {
+            conversation_id: 1,
+            session_id: "ext-1".into(),
+        });
+        let refused = h.svc.start(plain).await.unwrap_err();
+        assert_eq!(refused.body.error.code, "resume_unsupported");
+        assert!(h.launcher.spawned.lock().unwrap().is_empty());
+
+        // A first team run makes the conversation; a second goes on in it.
+        let first = h.svc.reserve_team().unwrap().run_id;
+        h.manager.hall_registry().fixture_run(&first);
+        let begun = h
+            .svc
+            .prepare_team_start(h.request(&first, PermissionPolicy::Wait))
+            .await
+            .unwrap();
+        assert_eq!(h.launcher.resumed.lock().unwrap().as_slice(), [None]);
+
+        let second = h.svc.reserve_team().unwrap().run_id;
+        h.manager.hall_registry().fixture_run(&second);
+        let mut again = h.request(&second, PermissionPolicy::Wait);
+        again.resume = Some(wire::ResumeSession {
+            conversation_id: begun.conversation_id,
+            session_id: "ext-1".into(),
+        });
+        let continued = h.svc.prepare_team_start(again).await.unwrap();
+        assert_eq!(continued.conversation_id, begun.conversation_id);
+        assert_eq!(
+            h.launcher.resumed.lock().unwrap().as_slice(),
+            [None, Some("ext-1".to_owned())]
+        );
+
+        // A conversation that is not there is refused before an agent starts.
+        let third = h.svc.reserve_team().unwrap().run_id;
+        h.manager.hall_registry().fixture_run(&third);
+        let mut missing = h.request(&third, PermissionPolicy::Wait);
+        missing.resume = Some(wire::ResumeSession {
+            conversation_id: begun.conversation_id + 1000,
+            session_id: "ext-1".into(),
+        });
+        let refused = h.svc.prepare_team_start(missing).await.unwrap_err();
+        assert_eq!(refused.body.error.code, "resume_conversation_missing");
+        assert_eq!(h.launcher.resumed.lock().unwrap().len(), 2);
     }
 }

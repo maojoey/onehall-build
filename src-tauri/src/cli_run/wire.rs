@@ -168,6 +168,17 @@ pub struct StartRequest {
     /// (`--output-schema`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_schema: Option<serde_json::Value>,
+    /// Continue an earlier conversation instead of opening a new one. Only a
+    /// team run (one the host activates) may ask for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<ResumeSession>,
+}
+
+/// An earlier agent session to continue, and the conversation that holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResumeSession {
+    pub conversation_id: i32,
+    pub session_id: String,
 }
 
 /// The worktree a run was given (`--worktree`): where it is, and its branch.

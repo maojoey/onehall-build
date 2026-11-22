@@ -776,11 +776,12 @@ impl ConnectionManager {
         preferred_mode_id: Option<String>,
         preferred_config_values: BTreeMap<String, String>,
         seed: crate::cli_run::RootSeed,
+        session_id: Option<String>,
     ) -> Result<String, AcpError> {
         self.spawn_agent_seeded(
             agent_type,
             working_dir,
-            None,
+            session_id,
             runtime_env,
             owner_window_label,
             emitter,
@@ -851,6 +852,14 @@ impl ConnectionManager {
             .find_connection_for_reuse(agent_type, working_dir_path.as_ref(), session_id.as_deref())
             .await
         {
+            // A run's root is its own process, fenced and identified by that
+            // run. Handing it a connection another run drives would hand it
+            // that run's fence, so a still-live session is refused instead.
+            if cli_root.is_some() {
+                return Err(AcpError::SpawnFailed(
+                    "The session is still running".into(),
+                ));
+            }
             tracing::info!(
                 "[ACP] reusing connection id={} for session_id={}",
                 existing,
@@ -890,6 +899,7 @@ impl ConnectionManager {
         let hall_pm = cli_root
             .as_ref()
             .is_some_and(|seed| self.hall_identities.pm_run(&seed.tag.run_id));
+        let mut hall_claude_sandbox = false;
         // onehall: a team member's manual, native limits and key.
         if let Some(mut env) = cli_root
             .as_ref()
@@ -897,6 +907,11 @@ impl ConnectionManager {
         {
             // The mode marker steers this launch and never reaches the agent.
             let marker = env.remove(crate::hall::members::execution_policy::MODE_ENV);
+            // Likewise the intake tier's sandbox request (see `hall::members::launch`).
+            hall_claude_sandbox = agent_type == AgentType::ClaudeCode
+                && env
+                    .remove(crate::hall::members::launch::CLAUDE_SANDBOX_ENV)
+                    .is_some_and(|v| v == "1");
             let frozen_codex = env.get(crate::hall::members::launch::CODEX_CONFIG).cloned();
             crate::hall::members::launch::merge_into(&mut runtime_env, env);
             if agent_type == AgentType::Codex
@@ -935,6 +950,7 @@ impl ConnectionManager {
             cli_root,
             exit_domain,
             hall_pm,
+            hall_claude_sandbox,
         )
         .await?;
 
@@ -8299,6 +8315,45 @@ mod tests {
             .find_connection_for_reuse(AgentType::Codex, Some(&working_dir), Some("ext-1"))
             .await
             .is_none());
+    }
+
+    #[tokio::test]
+    async fn a_run_root_never_takes_over_a_live_session() {
+        let mgr = ConnectionManager::new();
+        let (broadcaster, _rx) = make_test_broadcaster();
+        let working_dir = PathBuf::from("/tmp/seeded-root");
+        insert_fake_connection(
+            &mgr,
+            "busy",
+            AgentType::ClaudeCode,
+            Some(working_dir.clone()),
+            EventEmitter::test_web_only(broadcaster.clone()),
+        )
+        .await;
+        mgr.get_state("busy").await.unwrap().write().await.external_id = Some("ext-1".into());
+        let seed = crate::cli_run::RootSeed {
+            tag: crate::cli_run::CliRunTag {
+                run_id: "run-2".into(),
+                policy: crate::cli_run::PermissionPolicy::Wait,
+                depth: 0,
+            },
+            output_schema: None,
+        };
+        let refused = mgr
+            .spawn_cli_root(
+                AgentType::ClaudeCode,
+                Some(working_dir.to_string_lossy().into_owned()),
+                BTreeMap::new(),
+                "test".into(),
+                EventEmitter::test_web_only(broadcaster),
+                None,
+                BTreeMap::new(),
+                seed,
+                Some("ext-1".into()),
+            )
+            .await
+            .unwrap_err();
+        assert!(refused.to_string().contains("still running"), "{refused}");
     }
 
     #[tokio::test]

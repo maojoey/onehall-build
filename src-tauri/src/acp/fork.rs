@@ -222,7 +222,7 @@ pub async fn fork_session(
     agent_type: AgentType,
     cwd: &str,
     mcp_servers: &[McpServer],
-    prompt_suggestions: bool,
+    prompt_suggestions: impl Into<crate::acp::connection::ClaudeSessionOptions>,
     fork_point: Option<&ForkPoint>,
 ) -> Result<(ForkSessionResponse, Option<serde_json::Value>), AcpError> {
     send_capturing_models(
@@ -275,7 +275,7 @@ fn build_fork_request(
     agent_type: AgentType,
     cwd: &str,
     mcp_servers: &[McpServer],
-    prompt_suggestions: bool,
+    prompt_suggestions: impl Into<crate::acp::connection::ClaudeSessionOptions>,
     fork_point: Option<&ForkPoint>,
 ) -> ForkSessionRequest {
     let mut req = ForkSessionRequest::new(session_id.clone(), cwd);

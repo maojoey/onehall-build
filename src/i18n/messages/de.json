@@ -58,7 +58,7 @@
       "computer_use": "Computernutzung",
       "quick_messages": "Schnellnachrichten",
       "logs": "Laufzeitprotokolle",
-      "hall_members": "OneHall-Mitglieder",
+      "hall_members": "Arbeitsbereiche",
       "hall_tasks": "Team tasks"
     }
   },
@@ -5363,24 +5363,24 @@
       "manage": "Manage remote connections"
     },
     "members": {
-      "title": "OneHall-Mitglieder",
-      "description": "Mitglieder, Verzeichnisse und Assistentenvorlagen verwalten.",
-      "registry": "Mitgliederverzeichnis",
-      "inactiveNote": "Jedes Mitglied nutzt ein eigenes Verzeichnis. Neue Mitglieder bleiben inaktiv.",
+      "title": "Arbeitsbereiche",
+      "description": "Die Ordner, in denen dieser Computer arbeitet, jeweils mit eigener Engine. Annahmeregeln und Aufträge verwenden diese Arbeitsbereiche.",
+      "registry": "Liste der Arbeitsbereiche",
+      "inactiveNote": "Jeder Arbeitsbereich hat ein eigenes Verzeichnis. Neue Arbeitsbereiche starten mit ausgeschalteter Auftragsannahme.",
       "currentServer": "Aktueller Server",
-      "register": "Mitglied registrieren",
-      "editTitle": "Mitglied bearbeiten",
+      "register": "Arbeitsbereich hinzufügen",
+      "editTitle": "Arbeitsbereich bearbeiten",
       "editAria": "{name} bearbeiten",
-      "refresh": "Mitglieder aktualisieren",
-      "loading": "Mitglieder werden geladen…",
+      "refresh": "Arbeitsbereiche aktualisieren",
+      "loading": "Arbeitsbereiche werden geladen…",
       "loadFailed": "Mitglieder konnten nicht geladen werden: {message}",
       "unsupported": "Dieser Server unterstützt die Mitgliederverwaltung noch nicht.",
       "templatesFailed": "Vorlagen konnten nicht geladen werden: {message}",
       "retryTemplates": "Vorlagen erneut laden",
-      "empty": "Noch keine Mitglieder registriert.",
+      "empty": "Noch keine Arbeitsbereiche.",
       "name": "Name",
       "role": "Rolle",
-      "cwd": "Mitgliederverzeichnis",
+      "cwd": "Verzeichnis des Arbeitsbereichs",
       "browse": "Durchsuchen",
       "template": "Assistentenvorlage",
       "noTemplate": "Keine Vorlage",
@@ -5705,7 +5705,10 @@
       "unsupported": "This backend does not support launch reviews. Upgrade this backend to use them.",
       "uncertain": "The operation was not confirmed. Retrying an approval uses the same request: {message}",
       "approvedAt": "Approved: {time}. Ready to dispatch.",
-      "manifestBound": "Angehängte Dateien sind per Fingerabdruck an diese Prüfung gebunden:"
+      "manifestBound": "Angehängte Dateien sind per Fingerabdruck an diese Prüfung gebunden:",
+      "intakeRules": "Annahmeregeln",
+      "peerDispatch": "An Filialen senden",
+      "advanced": "Erweitert"
     },
     "control": {
       "title": "Run controls",
@@ -5835,6 +5838,81 @@
       "size": "{bytes, number} Byte",
       "unreadable": "Die Liste der angehängten Dateien konnte nicht geprüft werden. Nicht freigeben; aktualisieren und mit der Zentrale abgleichen.",
       "detailsMissing": "Dieser Server liefert keine Dateiliste; nur der gebundene Fingerabdruck wird angezeigt."
+    },
+    "intakeRules": {
+      "localOnly": "Annahmeregeln gehören zu diesem Computer; bearbeite sie in der OneHall-Desktop-App dieser Zweigstelle.",
+      "hint": "Lege einmal fest, was die Zentrale diesen Computer tun lassen darf. Passende Anfragen starten ohne Klick; andere werden mit Grund abgelehnt.",
+      "refresh": "Aktualisieren",
+      "noSenders": "Noch keine vertrauenswürdige Zentrale.",
+      "sender": "Von {name}",
+      "noRule": "Keine Regel: Anfragen warten unter Zweigstellen-Anfragen.",
+      "workspaces": "Erlaubte Arbeitsbereiche",
+      "noMembers": "Keine lokalen Mitglieder.",
+      "memberOff": "ausgeschaltet",
+      "workspaceName": "Arbeitsbereichsname für {name}",
+      "nameRule": "Namen bestehen aus Buchstaben, Ziffern, '.', '_' oder '-' (höchstens 64).",
+      "tier": "Was der Agent ohne Nachfrage tun darf",
+      "tiers": {
+        "read_only": {
+          "name": "Nur lesen",
+          "detail": "Dateien lesen und nur lesende Befehle ausführen. Änderungen werden abgelehnt und im Ergebnis vermerkt."
+        },
+        "workspace": {
+          "name": "Im Arbeitsbereich erlaubt",
+          "detail": "Dateien ändern und Befehle im Arbeitsbereich ausführen. Schreiben anderswo und Netzwerkzugriff werden abgelehnt."
+        },
+        "all": {
+          "name": "Alles erlauben",
+          "detail": "Jede Aktion läuft ohne Nachfrage."
+        }
+      },
+      "allWarning": "Der Anfragetext wird hier zum Prompt des Agenten. Auf dieser Stufe kann eine irreführende Anfrage jeden Befehl in deinem Namen ausführen.",
+      "autoStart": "Passende Anfragen ohne Klick starten",
+      "enabled": "Regel aktiv",
+      "maxRunning": "Höchstens so viele gleichzeitig",
+      "rules": "Regeln für den Agenten",
+      "rulesPlaceholder": "Zum Beispiel: nur in diesem Ordner arbeiten; vor jedem Löschen anhalten und berichten.",
+      "save": "Regel speichern",
+      "saved": "Regel gespeichert.",
+      "recent": "Letzte Anfragen",
+      "state": {
+        "accepted": "angenommen",
+        "approved": "freigegeben, wartet auf Start",
+        "started": "gestartet",
+        "manual": "wartet auf dich",
+        "rejected": "abgelehnt",
+        "failed": "fehlgeschlagen"
+      },
+      "readOwner": "Lesen meiner eigenen Sitzungen erlauben",
+      "readOwnerDetail": "Nur lesend: Es kann die Unterhaltungen in diesen Arbeitsbereichen auflisten und lesen, aber nicht ändern oder fortsetzen.",
+      "connectTitle": "Mit Zentrale verbinden",
+      "connectHint": "Öffnen Sie die Verbindungsdatei, die die Zentrale für diesen Computer gespeichert hat. Danach holt dieser Computer seine Arbeit selbst bei der Zentrale ab; die Zentrale muss ihn nie erreichen.",
+      "connectedTo": "Holt Arbeit von {name} unter {url}",
+      "connectSender": "Zentrale",
+      "connectNewSender": "Eine neue Zentrale…",
+      "connectName": "Name dieser Zentrale",
+      "connectAddress": "Adresse der Zentrale",
+      "connectPlainHttp": "Diese Adresse ist nicht verschlüsselt. Nur in einem vertrauenswürdigen Netz wie Tailscale verwenden.",
+      "connectChoose": "Verbindungsdatei wählen und verbinden…",
+      "connectDone": "Verbunden. Die Verbindungsdatei kann jetzt gelöscht werden."
+    },
+    "peerDispatch": {
+      "hint": "Legen Sie fest, welche Sitzungen dieser Zentrale Arbeit an Filialen senden dürfen. Beide Schalter sind aus, bis Sie sie einschalten. Ob die Arbeit läuft, entscheidet die Filiale selbst.",
+      "enable": "Sitzungen dürfen Arbeit an Filialen senden",
+      "enableDetail": "Standardmäßig aus. Bereits geöffnete Sitzungen müssen sich neu verbinden, um die Werkzeuge zu sehen.",
+      "sessions": "Sitzungen mit Erlaubnis",
+      "noSessions": "Noch keine Sitzung erlaubt.",
+      "revoke": "Zurücknehmen",
+      "pick": "Sitzung wählen",
+      "allow": "Erlauben",
+      "reconnect": "Eine hier erlaubte Sitzung kann auf jeder Filiale, die diesem Computer vertraut, Arbeit starten, verfolgen und stoppen.",
+      "unknownSession": "Sitzung #{id}",
+      "connectTitle": "Filiale verbinden",
+      "connectHint": "Speichern Sie eine Verbindungsdatei für eine Filiale, bringen Sie sie auf diesen Computer (AirDrop, USB-Stick oder freigegebener Ordner) und öffnen Sie sie dort unter Annahmeregeln → Mit Zentrale verbinden. Eine neue Datei ersetzt die vorherige dieser Filiale.",
+      "desktopOnly": "Verbindungsdateien können nur in der OneHall-Desktop-App gespeichert werden.",
+      "noBranches": "Keine Filialen registriert.",
+      "makeFile": "Verbindungsdatei speichern…",
+      "fileSaved": "Verbindungsdatei für {name} gespeichert. Öffnen Sie sie auf dieser Filiale und löschen Sie die Datei danach."
     }
   },
   "RemoteWorkspace": {

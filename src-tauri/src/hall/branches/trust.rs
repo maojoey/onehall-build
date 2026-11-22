@@ -33,6 +33,30 @@ impl VerifiedIssuer {
     pub(super) fn id(&self) -> &str {
         &self.issuer_id
     }
+    /// For work this branch pulled itself: the pull source is bound to one
+    /// trusted sender when it is saved, so that sender is the identity. Fails
+    /// closed if the sender has been revoked.
+    pub(super) async fn for_pulled_work(
+        db: &DatabaseConnection,
+        issuer_id: &str,
+    ) -> Result<Self, AppCommandError> {
+        let issuer = uuid::Uuid::parse_str(issuer_id)
+            .map_err(|_| denied())?
+            .to_string();
+        let live = db
+            .query_one(sql(
+                "SELECT 1 FROM hall_branch_trust WHERE issuer_id=? AND enabled=1",
+                vec![issuer.clone().into()],
+            ))
+            .await
+            .map_err(storage)?
+            .is_some();
+        if live {
+            Ok(Self { issuer_id: issuer })
+        } else {
+            Err(denied())
+        }
+    }
 }
 #[derive(FromQueryResult)]
 struct CredentialRow {

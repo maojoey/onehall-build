@@ -1342,6 +1342,11 @@ mod tauri_app {
                     listener.install_hall(std::sync::Arc::new(crate::hall::team::TeamService::new(
                         crate::hall::tasks::queue::QueueHost::new(db_conn.clone(),2).expect("valid team queue capacity"),cm_state.hall_registry(),
                     ).with_exchange(exchange.clone()))).expect("new listener team tools");
+                    listener
+                        .install_peer(std::sync::Arc::new(crate::hall::peer::PeerService::new(
+                            db_conn.clone(),
+                        )))
+                        .expect("new listener peer tools");
                     // Bind through the service handle rather than a bare
                     // `listener.run` spawn: it keeps the bind error and the
                     // accept-loop handle around, which is what lets the
@@ -1412,6 +1417,14 @@ mod tauri_app {
                     tauri::async_runtime::spawn(async move {
                         service.spawn_background();
                         team_control.spawn_background();
+                        crate::hall::branches::grant::spawn_worker(
+                            db_conn.clone(),
+                            team_control.clone(),
+                        );
+                        crate::hall::branches::puller::spawn_worker(
+                            db_conn.clone(),
+                            team_control.clone(),
+                        );
                         access.start_if_enabled(&db_conn).await;
                     });
                 }
@@ -2067,6 +2080,10 @@ mod tauri_app {
                 crate::hall::branches::api::hall_set_branch_enabled,
                 crate::hall::branches::api::hall_probe_branch,
                 crate::hall::branches::api::hall_connect_branch,
+                crate::hall::branches::api::hall_save_pull_connection,
+                crate::hall::branches::api::hall_peer_status,
+                crate::hall::branches::api::hall_peer_enable,
+                crate::hall::branches::api::hall_peer_allow_session,
                 crate::hall::branches::api::hall_dispatch_control,
                 crate::hall::branches::local::hall_dispatch_local,
                 crate::hall::exchange::api::hall_exchange,

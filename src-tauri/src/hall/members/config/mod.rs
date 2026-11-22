@@ -13,7 +13,8 @@ pub use execution::{hall_preview_member_execution_core, MemberExecutionPreview};
 pub use preflight::{hall_check_member_core, MemberCheckReport};
 pub use save::hall_save_member_config_core;
 pub use snapshots::{
-    hall_list_member_snapshots_core, hall_save_member_snapshot_core, SnapshotRecord,
+    freeze_current, hall_list_member_snapshots_core, hall_save_member_snapshot_core,
+    SnapshotRecord,
 };
 
 use super::{entity, HallMember, MemberError};

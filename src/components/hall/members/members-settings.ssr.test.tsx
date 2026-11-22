@@ -26,6 +26,6 @@ it("exports the member page without a browser or a desktop backend", () => {
       <MembersSettings />
     </NextIntlClientProvider>
   )
-  expect(html).toContain("OneHall members")
+  expect(html).toContain("Workspaces")
   expect(mocks.getTransport).not.toHaveBeenCalled()
 })

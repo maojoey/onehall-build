@@ -151,6 +151,7 @@ pub struct TokenStats {
 
 pub struct DelegationListener {
     hall: std::sync::OnceLock<Arc<crate::hall::team::TeamService>>,
+    peer: std::sync::OnceLock<Arc<crate::hall::peer::PeerService>>,
     pub broker: Arc<DelegationBroker>,
     pub tokens: Arc<TokenRegistry>,
     pub parent_lookup: Arc<dyn ParentSessionLookup>,
@@ -200,6 +201,14 @@ impl DelegationListener {
             .set(service)
             .map_err(|_| "Team tools already installed")
     }
+    pub fn install_peer(
+        &self,
+        service: Arc<crate::hall::peer::PeerService>,
+    ) -> Result<(), &'static str> {
+        self.peer
+            .set(service)
+            .map_err(|_| "Peer tools already installed")
+    }
     async fn process_hall(&self, req: super::transport::BrokerHallRequest) -> Value {
         const DENIED: &str = "Team tool request denied or unavailable";
         // Identity/authorization failures stay opaque to the model; fixable
@@ -218,6 +227,32 @@ impl DelegationListener {
                 .lookup(&req.token)
                 .await
                 .ok_or_else(|| deny("token"))?;
+            // An ordinary session's dispatch tools: no team identity behind
+            // them, only this computer's own switches.
+            let action = req.input.get("action").and_then(Value::as_str);
+            if action.is_some_and(crate::hall::peer::peer_tool) {
+                if listener
+                    .parent_lookup
+                    .hall_restricted(&entry.parent_connection_id)
+                    .await
+                {
+                    return Err(deny("peer_restricted"));
+                }
+                let conversation = listener
+                    .parent_lookup
+                    .current_conversation_id(&entry.parent_connection_id)
+                    .await;
+                let request = serde_json::from_value::<crate::hall::peer::PeerRequest>(req.input)
+                    .map_err(|_| "Invalid tool arguments".to_owned())?;
+                let service = listener.peer.get().ok_or_else(|| deny("peer_service"))?;
+                return service
+                    .call(conversation, request)
+                    .await
+                    .map_err(|e| match e.code {
+                        crate::app_error::AppErrorCode::InvalidInput => e.message,
+                        _ => deny("peer_call"),
+                    });
+            }
             let actor = listener
                 .parent_lookup
                 .hall_actor(&entry.parent_connection_id)
@@ -253,6 +288,7 @@ impl DelegationListener {
     ) -> Arc<Self> {
         Arc::new(Self {
             hall: std::sync::OnceLock::new(),
+            peer: std::sync::OnceLock::new(),
             broker,
             tokens,
             parent_lookup,
@@ -2512,6 +2548,75 @@ mod tests {
                 .await["ok"],
             false
         );
+    }
+
+    #[tokio::test]
+    async fn peer_tools_need_both_switches_and_never_reach_a_team_member() {
+        let tokens = Arc::new(TokenRegistry::default());
+        tokens
+            .register(
+                "tok".into(),
+                TokenEntry {
+                    parent_connection_id: "parent-conn".into(),
+                    working_dir: PathBuf::from("/fixture"),
+                },
+            )
+            .await;
+        let db = crate::db::test_helpers::fresh_in_memory_db().await.conn.clone();
+        let ask = |listener: &Arc<DelegationListener>| {
+            let listener = listener.clone();
+            async move {
+                listener
+                    .process_hall(super::super::transport::BrokerHallRequest {
+                        token: "tok".into(),
+                        input: serde_json::json!({"action":"peer_list_branches"}),
+                    })
+                    .await
+            }
+        };
+        let listener = make_listener(
+            make_broker(Arc::new(MockSpawner::new())).await,
+            tokens.clone(),
+            Some(7),
+        );
+        // No service installed: opaque denial.
+        assert_eq!(ask(&listener).await["ok"], false);
+        listener
+            .install_peer(Arc::new(crate::hall::peer::PeerService::with_wait(
+                db.clone(),
+                std::time::Duration::from_millis(100),
+            )))
+            .unwrap();
+        // Installed but switched off: the model is told why.
+        let off = ask(&listener).await;
+        assert_eq!(off["ok"], false);
+        assert!(off["message"].as_str().unwrap().contains("switched off"));
+        crate::hall::peer::set_enabled(&db, true).await.unwrap();
+        crate::hall::peer::allow_session(&db, 7, true).await.unwrap();
+        assert_eq!(ask(&listener).await["ok"], true);
+        // A hall team member's connection never gets them, switches or not.
+        let restricted = DelegationListener::new(
+            make_broker(Arc::new(MockSpawner::new())).await,
+            tokens,
+            Arc::new(RestrictedHallParent),
+            Arc::new(StubFeedback::default()),
+            Arc::new(StubQuestion::default()),
+            Arc::new(StubSessionInfo::default()),
+            Arc::new(StubTaskTools),
+            Arc::new(StubAuthoring::default()),
+            Arc::new(NoBrowserTabs),
+            Arc::new(NoComputerDesktop),
+            Arc::new(crate::acp::result_tool::NoResultTool),
+        );
+        restricted
+            .install_peer(Arc::new(crate::hall::peer::PeerService::with_wait(
+                db,
+                std::time::Duration::from_millis(100),
+            )))
+            .unwrap();
+        let denied = ask(&restricted).await;
+        assert_eq!(denied["ok"], false);
+        assert!(!denied["message"].as_str().unwrap().contains("switched off"));
     }
 
     #[tokio::test]

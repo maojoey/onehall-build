@@ -154,6 +154,9 @@ impl Controller {
         }
         false
     }
+    pub fn database(&self) -> &sea_orm::DatabaseConnection {
+        self.co.database()
+    }
     pub fn queue(&self) -> QueueHost {
         self.co.host.clone()
     }

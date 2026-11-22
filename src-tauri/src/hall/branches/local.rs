@@ -1,5 +1,5 @@
 //! Host-local setup and confirmation. Never mounted in the HTTP router.
-use super::{binding, inbox, trust};
+use super::{binding, grant, inbox, pull, puller, trust};
 use crate::app_error::AppCommandError;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
@@ -39,6 +39,56 @@ pub enum Request {
         issuer_id: String,
         dispatch_id: String,
         expected_revision: i64,
+    },
+    ListGrants {},
+    SaveGrant {
+        grant: grant::Save,
+    },
+    /// Headquarters: make a pull credential for a registered branch and write
+    /// it to a protected file. The text never appears in any output.
+    CreatePullCredential {
+        #[serde(rename = "branchId")]
+        branch_id: String,
+        #[serde(rename = "exportPath")]
+        export_path: PathBuf,
+    },
+    /// Branch: read that file and remember where headquarters is.
+    ImportPullSource {
+        #[serde(rename = "issuerId")]
+        issuer_id: String,
+        #[serde(rename = "baseUrl")]
+        base_url: String,
+        path: PathBuf,
+        #[serde(default, rename = "acknowledgeTrustedTransport")]
+        acknowledge_trusted_transport: bool,
+    },
+    ListPullSources {},
+    /// Branch: trust a headquarters that only hands out work by the pull
+    /// queue. No secret leaves this computer.
+    TrustHeadquarters {
+        name: String,
+    },
+    /// Headquarters: queue one session operation for a branch.
+    EnqueuePull {
+        #[serde(rename = "branchId")]
+        branch_id: String,
+        #[serde(rename = "clientId")]
+        client_id: String,
+        work: pull::Operation,
+    },
+    ListPullItems {
+        #[serde(rename = "branchId")]
+        branch_id: String,
+    },
+    /// Headquarters: whether sessions may send work to branches, and which.
+    PeerStatus {},
+    PeerEnable {
+        enabled: bool,
+    },
+    PeerAllowSession {
+        #[serde(rename = "conversationId")]
+        conversation_id: i32,
+        allowed: bool,
     },
 }
 // No Serialize/Debug: only the protected file and private DB see this value.
@@ -153,6 +203,19 @@ fn windows_acl(path: &Path) -> Result<(), AppCommandError> {
     }
     Ok(())
 }
+/// A regular file, not a link, read as it is.
+fn copied_open(path: &Path) -> Result<File, AppCommandError> {
+    if !path.is_absolute()
+        || !std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
+    {
+        return Err(file_error());
+    }
+    let file = File::open(path).map_err(|_| file_error())?;
+    if !file.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(file_error());
+    }
+    Ok(file)
+}
 #[cfg(not(any(unix, windows)))]
 fn protected_open(_: &Path, _: bool) -> Result<File, AppCommandError> {
     Err(file_error())
@@ -235,6 +298,110 @@ async fn import(
     }
     Ok(json!({"branchId":branch,"issuerId":packet.issuer_id,"imported":true}))
 }
+async fn export_pull(
+    db: &DatabaseConnection,
+    branch: &str,
+    path: &Path,
+) -> Result<Value, AppCommandError> {
+    super::service::validate_uuid(branch)?;
+    let file = create_pull_file(path)?;
+    let credential = match pull::create_credential(db, branch).await {
+        Ok(v) => v,
+        Err(e) => {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            return Err(e);
+        }
+    };
+    if let Err(e) = finish_pull_file(file, path, &credential.branch_id, &credential.secret) {
+        // A credential nobody received must not stay valid: replace it unseen.
+        let _ = pull::create_credential(db, branch).await;
+        return Err(e);
+    }
+    Ok(json!({"branchId":branch,"created":true}))
+}
+/// A new file only this user can read, made before any credential exists so
+/// a bad place fails first.
+pub(crate) fn create_pull_file(path: &Path) -> Result<File, AppCommandError> {
+    if !path.is_absolute() {
+        return Err(file_error());
+    }
+    protected_open(path, true)
+}
+/// Writes the credential a branch imports; on failure the file is removed.
+pub(crate) fn finish_pull_file(
+    mut file: File,
+    path: &Path,
+    branch_id: &str,
+    secret: &str,
+) -> Result<(), AppCommandError> {
+    let packet = json!({"version":1,"branchId":branch_id,"secret":secret});
+    let written = serde_json::to_vec(&packet)
+        .map_err(storage)
+        .and_then(|bytes| {
+            file.write_all(&bytes)
+                .and_then(|_| file.sync_all())
+                .map_err(|_| file_error())
+        });
+    if written.is_err() {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+    }
+    written
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PullFile {
+    version: u32,
+    branch_id: String,
+    secret: String,
+}
+async fn import_pull(
+    db: &DatabaseConnection,
+    issuer: &str,
+    base_url: &str,
+    path: &Path,
+    acknowledge: bool,
+    copied: bool,
+) -> Result<Value, AppCommandError> {
+    let mut bytes = Vec::new();
+    // A file carried over from headquarters by hand loses its private mode on
+    // the way, so the desktop accepts any regular file of this user's. The
+    // command line keeps asking for a protected one.
+    let file = if copied {
+        copied_open(path)?
+    } else {
+        protected_open(path, false)?
+    };
+    file.take(4097)
+        .read_to_end(&mut bytes)
+        .map_err(|_| file_error())?;
+    if bytes.len() > 4096 {
+        return Err(file_error());
+    }
+    let packet: PullFile = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    let endpoint = super::service::validate_endpoint(base_url)?;
+    let url = reqwest::Url::parse(&endpoint).map_err(|_| invalid())?;
+    if packet.version != 1 {
+        return Err(invalid());
+    }
+    if url.scheme() != "https" && !acknowledge {
+        return Err(AppCommandError::permission_denied(
+            "Confirm trusted encrypted transport for this headquarters address",
+        ));
+    }
+    let source = puller::save_source(
+        db,
+        puller::SaveSource {
+            issuer_id: issuer.into(),
+            base_url: endpoint,
+            branch_id: packet.branch_id,
+            secret: packet.secret,
+        },
+    )
+    .await?;
+    serde_json::to_value(source).map_err(storage)
+}
 pub async fn execute(db: &DatabaseConnection, request: Request) -> Result<Value, AppCommandError> {
     match request {
         Request::CreateTrust { name, export_path } => export(db, &name, &export_path).await,
@@ -271,6 +438,61 @@ pub async fn execute(db: &DatabaseConnection, request: Request) -> Result<Value,
             .await?,
         )
         .map_err(storage),
+        // Senders are the trusted headquarters (names and ids only, no secrets).
+        Request::ListGrants {} => Ok(json!({
+            "grants": grant::list(db).await?,
+            "runs": grant::runs(db).await?,
+            "senders": trust::list_local(db).await?,
+        })),
+        Request::SaveGrant { grant: g } => {
+            serde_json::to_value(grant::save(db, g).await?).map_err(storage)
+        }
+        Request::CreatePullCredential {
+            branch_id,
+            export_path,
+        } => export_pull(db, &branch_id, &export_path).await,
+        Request::ImportPullSource {
+            issuer_id,
+            base_url,
+            path,
+            acknowledge_trusted_transport,
+        } => {
+            import_pull(
+                db,
+                &issuer_id,
+                &base_url,
+                &path,
+                acknowledge_trusted_transport,
+                false,
+            )
+            .await
+        }
+        Request::TrustHeadquarters { name } => {
+            let registration = trust::create_local(db, &name).await?;
+            Ok(json!({"issuerId":registration.issuer_id,"enabled":true,"revision":1}))
+        }
+        Request::ListPullSources {} => {
+            serde_json::to_value(puller::list_sources(db).await?).map_err(storage)
+        }
+        Request::EnqueuePull {
+            branch_id,
+            client_id,
+            work,
+        } => Ok(pull::enqueue(db, &branch_id, &client_id, work).await?.json()),
+        Request::ListPullItems { branch_id } => {
+            super::service::validate_uuid(&branch_id)?;
+            Ok(json!(pull::items(db, &branch_id, 100)
+                .await?
+                .iter()
+                .map(pull::ItemView::json)
+                .collect::<Vec<_>>()))
+        }
+        Request::PeerStatus {} => crate::hall::peer::status(db).await,
+        Request::PeerEnable { enabled } => crate::hall::peer::set_enabled(db, enabled).await,
+        Request::PeerAllowSession {
+            conversation_id,
+            allowed,
+        } => crate::hall::peer::allow_session(db, conversation_id, allowed).await,
         Request::ListInbox {} => {
             let rows=db.query_all(sql("SELECT issuer_id,dispatch_id FROM hall_branch_inbox ORDER BY created_at,dispatch_id LIMIT 1000",vec![])).await.map_err(storage)?;
             let mut result = Vec::with_capacity(rows.len());
@@ -305,14 +527,46 @@ pub async fn hall_dispatch_local(
         .map_err(|_| AppCommandError::permission_denied("Unable to verify local desktop"))?;
     crate::update::desktop_auth::validate_window(window.label(), &url)
         .map_err(AppCommandError::permission_denied)?;
-    // Desktop exposes local decisions only; credentials remain stdin/file setup.
+    // Desktop exposes local decisions and the pull pairing, whose secrets go
+    // file to file and never through the page. Push-dispatch credentials
+    // remain stdin/file setup.
     if !matches!(
         request,
-        Request::ListInbox {} | Request::Accept { .. } | Request::Reject { .. }
+        Request::ListInbox {}
+            | Request::Accept { .. }
+            | Request::Reject { .. }
+            | Request::ListGrants {}
+            | Request::SaveGrant { .. }
+            | Request::ListPullSources {}
+            | Request::TrustHeadquarters { .. }
+            | Request::ImportPullSource { .. }
+            | Request::CreatePullCredential { .. }
+            | Request::EnqueuePull { .. }
+            | Request::ListPullItems { .. }
+            | Request::PeerStatus {}
+            | Request::PeerEnable { .. }
+            | Request::PeerAllowSession { .. }
     ) {
         return Err(AppCommandError::permission_denied(
             "Credential setup requires the local CLI",
         ));
+    }
+    if let Request::ImportPullSource {
+        issuer_id,
+        base_url,
+        path,
+        acknowledge_trusted_transport,
+    } = request
+    {
+        return import_pull(
+            &db.conn,
+            &issuer_id,
+            &base_url,
+            &path,
+            acknowledge_trusted_transport,
+            true,
+        )
+        .await;
     }
     execute(&db.conn, request).await
 }
@@ -363,4 +617,50 @@ pub fn prepare_database(data_dir: &Path, database_name: &str) -> Result<(), AppC
     let file = protected_open(&path, create)?;
     drop(file);
     Ok(())
+}
+
+#[cfg(all(test, unix))]
+mod pairing_tests {
+    use super::*;
+    use crate::db::test_helpers::fresh_in_memory_db;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[tokio::test]
+    async fn a_hand_copied_connection_file_pairs_from_the_desktop_only() {
+        let db = fresh_in_memory_db().await.conn.clone();
+        let dir = tempfile::tempdir().unwrap();
+        let trusted = execute_json(&db, br#"{"action":"trust_headquarters","name":"HQ"}"#)
+            .await
+            .unwrap();
+        let issuer = trusted["issuerId"].as_str().unwrap().to_owned();
+        let branch = uuid::Uuid::new_v4().to_string();
+        let path = dir.path().join("hq.onehall");
+        // What headquarters wrote, after a trip that left it readable by others.
+        let file = create_pull_file(&path).unwrap();
+        finish_pull_file(file, &path, &branch, &"s".repeat(43)).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        // The command line still insists on a private file.
+        assert!(import_pull(&db, &issuer, "https://hq.example", &path, false, false)
+            .await
+            .is_err());
+        let saved = import_pull(&db, &issuer, "https://hq.example", &path, false, true)
+            .await
+            .unwrap();
+        assert_eq!(saved["branchId"], branch);
+        assert!(!saved.to_string().contains(&"s".repeat(43)));
+
+        // Never through a link, never over plain http without saying so.
+        let link = dir.path().join("link.onehall");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        assert!(import_pull(&db, &issuer, "https://hq.example", &link, false, true)
+            .await
+            .is_err());
+        assert!(import_pull(&db, &issuer, "http://hq.example", &path, false, true)
+            .await
+            .is_err());
+        // An existing file is never overwritten.
+        assert!(create_pull_file(&path).is_err());
+    }
 }

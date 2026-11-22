@@ -4,9 +4,16 @@ use super::{
 };
 use crate::app_error::AppCommandError;
 use crate::hall::exchange::Exchange;
-use axum::{extract::Extension, routing::post, Json, Router};
+use axum::{
+    extract::Extension,
+    http::header,
+    response::IntoResponse,
+    routing::post,
+    Json, Router,
+};
 use sea_orm::DatabaseConnection;
 use serde::Deserialize;
+use serde_json::{json, Value};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -34,6 +41,10 @@ pub fn routes(db: DatabaseConnection, exchange: Option<Exchange>) -> Router {
         .route("/hall_register_branch", post(register))
         .route("/hall_set_branch_enabled", post(set_enabled))
         .route("/hall_probe_branch", post(probe))
+        .route("/hall_create_pull_credential", post(create_pull_credential))
+        .route("/hall_peer_status", post(peer_status))
+        .route("/hall_peer_enable", post(peer_enable))
+        .route("/hall_peer_allow_session", post(peer_allow_session))
         .layer(Extension(db))
         .layer(Extension(exchange))
 }
@@ -61,6 +72,88 @@ async fn probe(
     Json(p): Json<BranchRequest>,
 ) -> Result<Json<HallBranchSummary>, AppCommandError> {
     service::probe(&db, &p.branch_id).await.map(Json)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PeerEnableRequest {
+    enabled: bool,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PeerSessionRequest {
+    conversation_id: i32,
+    allowed: bool,
+}
+/// The owner's desktop asks for a branch's pull credential and writes it
+/// straight to a file; any earlier credential of that branch stops working.
+async fn create_pull_credential(
+    Extension(db): Extension<DatabaseConnection>,
+    Json(p): Json<BranchRequest>,
+) -> Result<impl IntoResponse, AppCommandError> {
+    let c = super::pull::create_credential(&db, &p.branch_id).await?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({"version":1,"branchId":c.branch_id,"secret":c.secret})),
+    ))
+}
+async fn peer_status(
+    Extension(db): Extension<DatabaseConnection>,
+) -> Result<Json<Value>, AppCommandError> {
+    crate::hall::peer::status(&db).await.map(Json)
+}
+async fn peer_enable(
+    Extension(db): Extension<DatabaseConnection>,
+    Json(p): Json<PeerEnableRequest>,
+) -> Result<Json<Value>, AppCommandError> {
+    crate::hall::peer::set_enabled(&db, p.enabled).await.map(Json)
+}
+async fn peer_allow_session(
+    Extension(db): Extension<DatabaseConnection>,
+    Json(p): Json<PeerSessionRequest>,
+) -> Result<Json<Value>, AppCommandError> {
+    crate::hall::peer::allow_session(&db, p.conversation_id, p.allowed)
+        .await
+        .map(Json)
+}
+
+#[cfg(feature = "tauri-runtime")]
+#[tauri::command]
+pub async fn hall_peer_status(
+    db: tauri::State<'_, crate::db::AppDatabase>,
+) -> Result<Value, AppCommandError> {
+    crate::hall::peer::status(&db.conn).await
+}
+#[cfg(feature = "tauri-runtime")]
+#[tauri::command]
+pub async fn hall_peer_enable(
+    db: tauri::State<'_, crate::db::AppDatabase>,
+    enabled: bool,
+) -> Result<Value, AppCommandError> {
+    crate::hall::peer::set_enabled(&db.conn, enabled).await
+}
+#[cfg(feature = "tauri-runtime")]
+#[tauri::command]
+pub async fn hall_peer_allow_session(
+    db: tauri::State<'_, crate::db::AppDatabase>,
+    conversation_id: i32,
+    allowed: bool,
+) -> Result<Value, AppCommandError> {
+    crate::hall::peer::allow_session(&db.conn, conversation_id, allowed).await
+}
+/// Saves a branch's connection file. With a headquarters connection the
+/// credential comes from there; without one this computer is headquarters.
+/// The secret goes from the response to the file, never to the page.
+#[cfg(feature = "tauri-runtime")]
+#[tauri::command]
+pub async fn hall_save_pull_connection(
+    db: tauri::State<'_, crate::db::AppDatabase>,
+    headquarters_connection_id: Option<i32>,
+    branch_id: String,
+    path: std::path::PathBuf,
+) -> Result<Value, AppCommandError> {
+    super::desktop::save_pull_connection(&db.conn, headquarters_connection_id, &branch_id, &path)
+        .await
 }
 
 #[cfg(feature = "tauri-runtime")]

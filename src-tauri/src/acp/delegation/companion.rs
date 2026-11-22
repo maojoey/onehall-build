@@ -162,6 +162,8 @@ pub fn err(id: Value, code: i64, message: impl Into<String>) -> JsonRpcResponse 
 pub struct CompanionFeatures {
     pub hall: bool,
     pub hall_pm: bool,
+    /// `peer_*`: an ordinary session hands work to a registered branch.
+    pub hall_peer: bool,
     pub delegation: bool,
     pub feedback: bool,
     pub ask: bool,
@@ -229,6 +231,7 @@ impl CompanionFeatures {
             return Self {
                 hall: false,
                 hall_pm: false,
+                hall_peer: false,
                 delegation: true,
                 feedback: false,
                 ask: false,
@@ -247,6 +250,7 @@ impl CompanionFeatures {
         let mut f = Self {
             hall: false,
             hall_pm: false,
+            hall_peer: false,
             delegation: false,
             feedback: false,
             ask: false,
@@ -265,6 +269,7 @@ impl CompanionFeatures {
             match tok {
                 "hall" => f.hall = true,
                 "hall_pm" => f.hall_pm = true,
+                "hall_peer" => f.hall_peer = true,
                 "delegation" => f.delegation = true,
                 "feedback" => f.feedback = true,
                 "ask" => f.ask = true,
@@ -291,6 +296,9 @@ impl CompanionFeatures {
         }
         if crate::hall::team::mcp::pm_tool(name) {
             return self.hall_pm;
+        }
+        if crate::hall::peer::peer_tool(name) {
+            return self.hall_peer;
         }
         match name {
             "check_user_feedback" => self.feedback,
@@ -691,6 +699,11 @@ pub async fn dispatch_line(
                                 .is_some_and(|name| ctx.features.allows_tool(name))
                         }),
                 );
+                list.extend(crate::hall::peer::schemas().into_iter().filter(|tool| {
+                    tool["name"]
+                        .as_str()
+                        .is_some_and(|name| ctx.features.allows_tool(name))
+                }));
             }
             remove_disabled_agents_from_delegate_enum(&mut tools, &ctx.disabled_agents);
             append_custom_agents_to_delegate_enum(&mut tools, &ctx.custom_agents);
@@ -921,9 +934,15 @@ async fn build_tools_call_spawn(
     }
     match name.as_str() {
         name if crate::hall::team::mcp::member_tool(name)
-            || crate::hall::team::mcp::pm_tool(name) =>
+            || crate::hall::team::mcp::pm_tool(name)
+            || crate::hall::peer::peer_tool(name) =>
         {
-            let input = match crate::hall::team::mcp::input(name, arguments) {
+            let checked = if crate::hall::peer::peer_tool(name) {
+                crate::hall::peer::input(name, arguments)
+            } else {
+                crate::hall::team::mcp::input(name, arguments)
+            };
+            let input = match checked {
                 Ok(input) => input,
                 Err(message) => return LineAction::Respond(err(id, -32602, message)),
             };
@@ -4494,6 +4513,7 @@ mod tests {
         ctx_with(CompanionFeatures {
             hall: false,
             hall_pm: false,
+            hall_peer: false,
             delegation: true,
             feedback: false,
             ask: false,
@@ -5113,6 +5133,7 @@ mod tests {
     const FEEDBACK_ONLY: CompanionFeatures = CompanionFeatures {
         hall: false,
         hall_pm: false,
+        hall_peer: false,
         delegation: false,
         feedback: true,
         ask: false,
@@ -5130,6 +5151,7 @@ mod tests {
     const BOTH: CompanionFeatures = CompanionFeatures {
         hall: false,
         hall_pm: false,
+        hall_peer: false,
         delegation: true,
         feedback: true,
         ask: false,
@@ -5147,6 +5169,7 @@ mod tests {
     const ASK_ONLY: CompanionFeatures = CompanionFeatures {
         hall: false,
         hall_pm: false,
+        hall_peer: false,
         delegation: false,
         feedback: false,
         ask: true,
@@ -5164,6 +5187,7 @@ mod tests {
     const SESSIONS_ONLY: CompanionFeatures = CompanionFeatures {
         hall: false,
         hall_pm: false,
+        hall_peer: false,
         delegation: false,
         feedback: false,
         ask: false,
@@ -5657,6 +5681,7 @@ mod tests {
     const AUTOMATIONS_ONLY: CompanionFeatures = CompanionFeatures {
         hall: false,
         hall_pm: false,
+        hall_peer: false,
         delegation: false,
         feedback: false,
         ask: false,
@@ -5674,6 +5699,7 @@ mod tests {
     const TASKBOARD_ONLY: CompanionFeatures = CompanionFeatures {
         hall: false,
         hall_pm: false,
+        hall_peer: false,
         delegation: false,
         feedback: false,
         ask: false,
@@ -6500,6 +6526,7 @@ mod tests {
     const BROWSER_ONLY: CompanionFeatures = CompanionFeatures {
         hall: false,
         hall_pm: false,
+        hall_peer: false,
         delegation: false,
         feedback: false,
         ask: false,
@@ -8456,6 +8483,23 @@ mod tests {
 #[cfg(test)]
 mod hall_group_tests {
     use super::*;
+    #[test]
+    fn peer_tools_are_their_own_opt_in_group() {
+        let peer = CompanionFeatures::parse(Some("hall_peer"));
+        for schema in crate::hall::peer::schemas() {
+            let name = schema["name"].as_str().unwrap();
+            assert!(peer.allows_tool(name));
+            for other in ["hall", "hall_pm", "delegation", ""] {
+                assert!(!CompanionFeatures::parse(Some(other)).allows_tool(name));
+            }
+            assert!(!CompanionFeatures::parse(None).allows_tool(name));
+        }
+        // And it grants nothing else.
+        assert!(!peer.allows_tool("hall_assign"));
+        assert!(!peer.allows_tool("hall_own_task"));
+        assert!(!peer.allows_tool("delegate_to_agent"));
+    }
+
     #[test]
     fn hall_groups_are_opt_in_and_pm_tools_are_separate() {
         let ordinary = CompanionFeatures::parse(None);

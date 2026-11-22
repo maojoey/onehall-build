@@ -63,3 +63,82 @@ async fn authenticated_management_routes_return_only_public_dtos_and_enforce_rev
         .assert_status_forbidden();
     assert!(!service::list(&db.conn).await.unwrap()[0].enabled);
 }
+
+#[tokio::test]
+async fn the_owner_can_pair_a_branch_and_set_the_send_switches_over_the_api() {
+    let db = fresh_in_memory_db().await;
+    let web_auth = WebAuth {
+        token: "hq-secret".into(),
+        proxy: None,
+    };
+    let router = Router::new()
+        .nest("/api", api::routes(db.conn.clone(), None))
+        .layer(middleware::from_fn(move |request, next| {
+            auth::require_auth(request, next, web_auth.clone())
+        }));
+    let hq = axum_test::TestServer::new(router).unwrap();
+    let id = service::register(
+        &db.conn,
+        serde_json::from_value(
+            json!({"name":"A","baseUrl":"http://127.0.0.1:3080","token":"branch-secret"}),
+        )
+        .unwrap(),
+    )
+    .await
+    .unwrap()
+    .id;
+
+    // Nothing without the owner's token.
+    for (path, body) in [
+        ("/api/hall_create_pull_credential", json!({"branchId": id})),
+        ("/api/hall_peer_status", json!({})),
+        ("/api/hall_peer_enable", json!({"enabled": true})),
+        ("/api/hall_peer_allow_session", json!({"conversationId": 1, "allowed": true})),
+    ] {
+        hq.post(path).json(&body).await.assert_status_unauthorized();
+    }
+
+    let made = hq
+        .post("/api/hall_create_pull_credential")
+        .authorization_bearer("hq-secret")
+        .json(&json!({"branchId": id}))
+        .await;
+    made.assert_status_ok();
+    assert_eq!(made.header("cache-control"), "no-store");
+    let first: Value = made.json();
+    let secret = first["secret"].as_str().unwrap().to_owned();
+    assert!(super::pull::authenticate(&db.conn, &id, &secret).await.is_ok());
+    // A second file replaces the first.
+    hq.post("/api/hall_create_pull_credential")
+        .authorization_bearer("hq-secret")
+        .json(&json!({"branchId": id}))
+        .await
+        .assert_status_ok();
+    assert!(super::pull::authenticate(&db.conn, &id, &secret).await.is_err());
+    hq.post("/api/hall_create_pull_credential")
+        .authorization_bearer("hq-secret")
+        .json(&json!({"branchId": uuid::Uuid::new_v4().to_string()}))
+        .await
+        .assert_status_not_ok();
+
+    let status = |v: Value| (v["enabled"].clone(), v["sessions"].clone());
+    let off = hq
+        .post("/api/hall_peer_status")
+        .authorization_bearer("hq-secret")
+        .json(&json!({}))
+        .await
+        .json::<Value>();
+    assert_eq!(status(off), (json!(false), json!([])));
+    hq.post("/api/hall_peer_enable")
+        .authorization_bearer("hq-secret")
+        .json(&json!({"enabled": true}))
+        .await
+        .assert_status_ok();
+    let on = hq
+        .post("/api/hall_peer_allow_session")
+        .authorization_bearer("hq-secret")
+        .json(&json!({"conversationId": 7, "allowed": true}))
+        .await
+        .json::<Value>();
+    assert_eq!(status(on), (json!(true), json!([7])));
+}

@@ -58,7 +58,7 @@
       "computer_use": "電腦操作",
       "quick_messages": "快捷訊息",
       "logs": "執行日誌",
-      "hall_members": "一堂成員",
+      "hall_members": "工作區",
       "hall_tasks": "Team tasks"
     }
   },
@@ -5363,24 +5363,24 @@
       "manage": "管理遠端連線"
     },
     "members": {
-      "title": "一堂成員",
-      "description": "管理成員、獨立目錄及助手範本引用。",
-      "registry": "成員名冊",
-      "inactiveNote": "每位成員使用獨立目錄，登記後維持未啟用。",
+      "title": "工作區",
+      "description": "本機做事用的資料夾，每個配一個引擎。接單規則和派活都依這些工作區進行。",
+      "registry": "工作區列表",
+      "inactiveNote": "每個工作區使用獨立目錄，新增的工作區預設不接活。",
       "currentServer": "目前服務",
-      "register": "登記成員",
-      "editTitle": "編輯成員",
+      "register": "新增工作區",
+      "editTitle": "編輯工作區",
       "editAria": "編輯{name}",
-      "refresh": "重新整理成員",
-      "loading": "正在載入成員…",
+      "refresh": "重新整理工作區",
+      "loading": "正在載入工作區…",
       "loadFailed": "成員載入失敗：{message}",
       "unsupported": "目前後端尚不支援成員管理。",
       "templatesFailed": "助手範本載入失敗：{message}",
       "retryTemplates": "重試範本",
-      "empty": "尚未登記成員。",
+      "empty": "還沒有工作區。",
       "name": "名稱",
       "role": "角色",
-      "cwd": "成員目錄",
+      "cwd": "工作區目錄",
       "browse": "瀏覽",
       "template": "助手範本",
       "noTemplate": "不使用範本",
@@ -5705,7 +5705,10 @@
       "unsupported": "This backend does not support launch reviews. Upgrade this backend to use them.",
       "uncertain": "The operation was not confirmed. Retrying an approval uses the same request: {message}",
       "approvedAt": "已核准：{time}，可以派發。",
-      "manifestBound": "附件已依指紋綁定到本次審核："
+      "manifestBound": "附件已依指紋綁定到本次審核：",
+      "intakeRules": "接單規則",
+      "peerDispatch": "派活給分堂",
+      "advanced": "進階"
     },
     "control": {
       "title": "Run controls",
@@ -5835,6 +5838,81 @@
       "size": "{bytes, number} 位元組",
       "unreadable": "附帶檔案清單無法核驗。請勿批准，重新整理後與總堂核對。",
       "detailsMissing": "此伺服器未提供檔案清單，只顯示綁定的指紋。"
+    },
+    "intakeRules": {
+      "localOnly": "接單規則屬於這台電腦，請在本分堂的一堂桌面端修改。",
+      "hint": "一次說好總堂可以讓這台電腦做什麼。符合規則的請求自動開工；超出規則的直接拒絕並寫明原因。",
+      "refresh": "重新整理",
+      "noSenders": "還沒有信任的總堂。",
+      "sender": "來自 {name}",
+      "noRule": "還沒有規則：請求會留在「分堂收件」等你處理。",
+      "workspaces": "可以使用的工作區",
+      "noMembers": "本機沒有成員。",
+      "memberOff": "已停用",
+      "workspaceName": "{name} 的工作區名",
+      "nameRule": "名稱只能用字母、數字、「.」、「_」、「-」，最多 64 個字元。",
+      "tier": "智慧體不用問就能做什麼",
+      "tiers": {
+        "read_only": {
+          "name": "唯讀",
+          "detail": "讀檔案、執行唯讀命令。變更一律拒絕，並寫進結果。"
+        },
+        "workspace": {
+          "name": "工作區內自動允許",
+          "detail": "在工作區裡改檔案、執行命令。寫到別處和連網會被拒絕。"
+        },
+        "all": {
+          "name": "全部自動允許",
+          "detail": "所有動作都不詢問。"
+        }
+      },
+      "allWarning": "請求的文字會成為這裡智慧體的提示詞。選這一檔，一條誤導性的請求就能以你的身分執行任何命令。",
+      "autoStart": "符合規則的請求自動開工",
+      "enabled": "規則生效",
+      "maxRunning": "最多同時執行",
+      "rules": "給智慧體的規矩",
+      "rulesPlaceholder": "例如：只在本目錄工作；刪除任何東西前先停下來說明。",
+      "save": "儲存規則",
+      "saved": "規則已儲存。",
+      "recent": "最近的請求",
+      "state": {
+        "accepted": "已接受",
+        "approved": "已核准，等待開工",
+        "started": "已開工",
+        "manual": "留給你處理",
+        "rejected": "已拒絕",
+        "failed": "失敗"
+      },
+      "readOwner": "允許它讀我自己的會話",
+      "readOwnerDetail": "唯讀：它可以列出並閱讀我在這些工作區裡的對話，但不能修改或接著聊。",
+      "connectTitle": "連接總堂",
+      "connectHint": "開啟總堂為這台電腦儲存的連接檔案。之後這台電腦會自己去總堂取活，總堂不需要能連進來。",
+      "connectedTo": "正在從 {name}（{url}）取活",
+      "connectSender": "總堂",
+      "connectNewSender": "新的總堂…",
+      "connectName": "這個總堂的名稱",
+      "connectAddress": "總堂位址",
+      "connectPlainHttp": "這個位址沒有加密。只在可信的網路（例如 Tailscale）裡使用。",
+      "connectChoose": "選擇連接檔案並連接…",
+      "connectDone": "已連接。現在可以刪除連接檔案了。"
+    },
+    "peerDispatch": {
+      "hint": "決定這個總堂上哪些會話可以給分堂派活。兩道開關預設都是關的，打開後才生效。分堂仍會依自己的規則決定這件活能不能執行。",
+      "enable": "允許會話給分堂派活",
+      "enableDetail": "預設關閉。已經開啟的會話需要重新連線，才會看到這些工具。",
+      "sessions": "允許派活的會話",
+      "noSessions": "尚未允許任何會話。",
+      "revoke": "收回",
+      "pick": "選擇一個會話",
+      "allow": "允許",
+      "reconnect": "在這裡被允許的會話，可以向所有信任本機的分堂發起、跟進和停止工作。",
+      "unknownSession": "會話 #{id}",
+      "connectTitle": "連接分堂",
+      "connectHint": "為分堂儲存一個連接檔案，把它帶到那台電腦上（AirDrop、隨身碟或共享資料夾），在那裡開啟「接單規則 → 連接總堂」。新檔案會取代這個分堂之前的檔案。",
+      "desktopOnly": "連接檔案只能在 OneHall 桌面應用裡儲存。",
+      "noBranches": "尚未登記分堂。",
+      "makeFile": "儲存連接檔案…",
+      "fileSaved": "已儲存 {name} 的連接檔案。到那台分堂上開啟它，然後刪除這個檔案。"
     }
   },
   "RemoteWorkspace": {

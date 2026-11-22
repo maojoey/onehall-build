@@ -36,13 +36,13 @@ pub fn auto_allowed(input: &Value) -> bool {
         && input
             .get("tool")
             .and_then(Value::as_str)
-            .is_some_and(|t| member_tool(t) || pm_tool(t))
+            .is_some_and(|t| member_tool(t) || pm_tool(t) || crate::hall::peer::peer_tool(t))
 }
 /// The same check for a card that names the tool itself, as Claude Code does
 /// (`_meta.claudeCode.toolName`, e.g. `mcp__codeg-mcp__hall_report`).
 pub fn auto_allowed_tool_name(name: &str) -> bool {
     name.strip_prefix("mcp__codeg-mcp__")
-        .is_some_and(|t| member_tool(t) || pm_tool(t))
+        .is_some_and(|t| member_tool(t) || pm_tool(t) || crate::hall::peer::peer_tool(t))
 }
 pub fn schemas() -> Vec<Value> {
     serde_json::from_str(include_str!("tool_schema.json")).expect("embedded hall schemas")

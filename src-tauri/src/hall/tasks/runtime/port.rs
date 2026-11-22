@@ -198,8 +198,36 @@ impl RuntimePort for CliPort {
             p.task_id(),
         )
         .await?;
+        // An intake rule's tier narrows the snapshot and decides who answers
+        // permission cards; without one a person answers them in the UI.
+        let mut profile = p.profile.clone();
+        let rules = match plan.intake_tier {
+            Some(_) => {
+                crate::hall::branches::grant::rules_for_task(
+                    self.db.as_ref().ok_or_else(closed)?,
+                    p.task_id(),
+                )
+                .await?
+            }
+            None => None,
+        };
+        let (mode, permissions, tier_env) = match plan.intake_tier.as_deref() {
+            Some(tier) => {
+                let t = crate::hall::members::launch::tier_launch(&mut profile, tier)?;
+                if t.mode != plan.mode {
+                    return Err(failed());
+                }
+                (plan.mode.clone(), t.permissions, t.env)
+            }
+            None => (
+                p.mode().to_owned(),
+                PermissionPolicy::Wait,
+                Default::default(),
+            ),
+        };
         // The role manual, native limits and key, before anything starts.
-        let env = crate::hall::members::launch::launch_env(&p.profile).await?;
+        let mut env = crate::hall::members::launch::launch_env(&profile).await?;
+        env.extend(tier_env);
         let group = self.gate.consume(p.task_id(), &plan.plan_hash, run)?;
         // Root tag carries this host-reserved run from connection creation,
         // before an eager MCP call can escape into an unscoped delegate.
@@ -214,18 +242,27 @@ impl RuntimePort for CliPort {
             workspace: p.cwd().into(),
             agent: Some(p.engine().into()),
             assistant: None,
-            prompt: vec![PromptBlock::Text { text: p.prompt() }],
+            prompt: vec![PromptBlock::Text {
+                text: crate::hall::branches::grant::with_rules(
+                    rules.as_deref(),
+                    p.prompt().to_owned(),
+                ),
+            }],
             model: None,
             effort: None,
-            mode: Some(p.mode().into()),
+            mode: Some(mode),
             config: p.options().clone(),
-            permissions: PermissionPolicy::Wait,
+            permissions,
             title: None,
             timeout_ms: None,
             caller: None,
             open: false,
             worktree: None,
             output_schema: None,
+            resume: plan.resume.clone().map(|r| wire::ResumeSession {
+                conversation_id: r.conversation_id,
+                session_id: r.session_id,
+            }),
         };
         let started = self
             .service

@@ -58,7 +58,7 @@
       "computer_use": "Computer Use",
       "quick_messages": "Quick Messages",
       "logs": "Runtime Logs",
-      "hall_members": "OneHall members",
+      "hall_members": "Workspaces",
       "hall_tasks": "Team tasks"
     }
   },
@@ -5383,24 +5383,24 @@
       "manage": "Manage remote connections"
     },
     "members": {
-      "title": "OneHall members",
-      "description": "Manage members, their directories and assistant templates.",
-      "registry": "Member registry",
-      "inactiveNote": "Each member has a separate directory. Newly registered members remain inactive.",
+      "title": "Workspaces",
+      "description": "The folders this computer works in, each with its own engine. Intake rules and dispatch use these workspaces.",
+      "registry": "Workspace list",
+      "inactiveNote": "Each workspace has its own directory. New workspaces start with dispatch off.",
       "currentServer": "Current server",
-      "register": "Register member",
-      "editTitle": "Edit member",
+      "register": "Add workspace",
+      "editTitle": "Edit workspace",
       "editAria": "Edit {name}",
-      "refresh": "Refresh members",
-      "loading": "Loading members…",
+      "refresh": "Refresh workspaces",
+      "loading": "Loading workspaces…",
       "loadFailed": "Could not load members: {message}",
       "unsupported": "This backend does not support member management yet.",
       "templatesFailed": "Could not load assistant templates: {message}",
       "retryTemplates": "Retry templates",
-      "empty": "No members registered yet.",
+      "empty": "No workspaces yet.",
       "name": "Name",
       "role": "Role",
-      "cwd": "Member directory",
+      "cwd": "Workspace directory",
       "browse": "Browse",
       "template": "Assistant template",
       "noTemplate": "No template",
@@ -5725,7 +5725,10 @@
       "unsupported": "This backend does not support launch reviews. Upgrade this backend to use them.",
       "uncertain": "The operation was not confirmed. Retrying an approval uses the same request: {message}",
       "approvedAt": "Approved: {time}. Ready to dispatch.",
-      "manifestBound": "Attached files are bound to this review by fingerprint:"
+      "manifestBound": "Attached files are bound to this review by fingerprint:",
+      "intakeRules": "Intake rules",
+      "peerDispatch": "Send to branches",
+      "advanced": "Advanced"
     },
     "control": {
       "title": "Run controls",
@@ -5855,6 +5858,81 @@
       "size": "{bytes, number} bytes",
       "unreadable": "The attached file list could not be verified. Do not approve; refresh and check with headquarters.",
       "detailsMissing": "This server does not report the file list; only the bound fingerprint is shown."
+    },
+    "intakeRules": {
+      "localOnly": "Intake rules belong to this computer; open the OneHall desktop app on this branch to edit them.",
+      "hint": "Decide once what a headquarters may have this computer do. Matching requests start without a click; requests outside the rule are refused with a reason.",
+      "refresh": "Refresh",
+      "noSenders": "No trusted headquarters yet.",
+      "sender": "From {name}",
+      "noRule": "No rule yet: requests wait in Branch requests.",
+      "workspaces": "Workspaces it may use",
+      "noMembers": "No local members.",
+      "memberOff": "switched off",
+      "workspaceName": "Workspace name for {name}",
+      "nameRule": "Names use letters, digits, '.', '_' or '-' (at most 64).",
+      "tier": "What the agent may do without asking",
+      "tiers": {
+        "read_only": {
+          "name": "Read only",
+          "detail": "Read files and run read-only commands. Changes are refused and noted in the result."
+        },
+        "workspace": {
+          "name": "Allowed inside the workspace",
+          "detail": "Change files and run commands inside the workspace. Writing elsewhere and network access are refused."
+        },
+        "all": {
+          "name": "Allow everything",
+          "detail": "Every action runs without asking."
+        }
+      },
+      "allWarning": "The request text becomes the agent's prompt here. With this tier, a misleading request can run any command as you.",
+      "autoStart": "Start matching requests without a click",
+      "enabled": "Rule is on",
+      "maxRunning": "At most this many running at once",
+      "rules": "Rules for the agent",
+      "rulesPlaceholder": "For example: stay in this folder; stop and report before deleting anything.",
+      "save": "Save rule",
+      "saved": "Rule saved.",
+      "recent": "Recent requests",
+      "state": {
+        "accepted": "accepted",
+        "approved": "approved, waiting to start",
+        "started": "started",
+        "manual": "left for you",
+        "rejected": "refused",
+        "failed": "failed"
+      },
+      "readOwner": "Let it read my own sessions",
+      "readOwnerDetail": "Read-only: it can list and read the conversations I have in these workspaces. It cannot change or continue them.",
+      "connectTitle": "Connect to headquarters",
+      "connectHint": "Open the connection file headquarters saved for this computer. This computer then fetches work from headquarters by itself; headquarters never needs to reach it.",
+      "connectedTo": "Fetching work from {name} at {url}",
+      "connectSender": "Headquarters",
+      "connectNewSender": "A new headquarters…",
+      "connectName": "Name for this headquarters",
+      "connectAddress": "Headquarters address",
+      "connectPlainHttp": "This address is not encrypted. Use it only on a network you trust, such as Tailscale.",
+      "connectChoose": "Choose connection file and connect…",
+      "connectDone": "Connected. You can delete the connection file now."
+    },
+    "peerDispatch": {
+      "hint": "Decide which sessions on this headquarters may send work to branches. Both switches are off until you turn them on. A branch still decides for itself whether the work runs.",
+      "enable": "Let sessions send work to branches",
+      "enableDetail": "Off by default. Sessions that are already open must reconnect before they see the tools.",
+      "sessions": "Sessions allowed to send work",
+      "noSessions": "No session is allowed yet.",
+      "revoke": "Take back",
+      "pick": "Choose a session",
+      "allow": "Allow",
+      "reconnect": "A session that is allowed here can start, follow and stop work on any branch that trusts this computer.",
+      "unknownSession": "Session #{id}",
+      "connectTitle": "Connect a branch",
+      "connectHint": "Save a connection file for a branch, carry it to that computer (AirDrop, USB stick or a shared folder), and open it there under Intake rules → Connect to headquarters. A new file replaces the branch's previous one.",
+      "desktopOnly": "Connection files can only be saved from the OneHall desktop app.",
+      "noBranches": "No branches registered.",
+      "makeFile": "Save connection file…",
+      "fileSaved": "Saved the connection file for {name}. Open it on that branch, then delete the file."
     }
   },
   "RemoteWorkspace": {
