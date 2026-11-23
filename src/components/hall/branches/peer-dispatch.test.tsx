@@ -28,6 +28,13 @@ function client(
       { id: "b1", name: "Windows branch", enabled: true, revision: 1 },
     ]),
     saveConnectionFile: save,
+    addBranch: vi.fn(async (name: string) => ({
+      id: "b2",
+      name,
+      enabled: true,
+      revision: 1,
+      pullOnly: true,
+    })),
     status: vi.fn(async () => current),
     enable: vi.fn(
       async (enabled: boolean) => (current = { ...current, enabled })
@@ -97,4 +104,25 @@ it("explains that connection files come from the desktop app", async () => {
   )
   expect(await screen.findByText("desktopOnly")).toBeInTheDocument()
   expect(await screen.findByRole("button", { name: "makeFile" })).toBeDisabled()
+})
+
+it("adds a branch by name and saves its connection file in one step", async () => {
+  const save = vi.fn(async () => ({ branchId: "b2", saved: true }))
+  dialog.save.mockResolvedValue("/tmp/Intel.onehall")
+  const c = client(undefined, save)
+  render(
+    <PeerDispatch client={c as unknown as PeerClient} sessions={sessions} />
+  )
+  const add = await screen.findByRole("button", { name: "newBranch" })
+  expect(add).toBeDisabled()
+  fireEvent.change(screen.getByLabelText("newBranchName"), {
+    target: { value: " Intel " },
+  })
+  fireEvent.click(add)
+  await waitFor(() => expect(c.addBranch).toHaveBeenCalledWith("Intel"))
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith("b2", "/tmp/Intel.onehall")
+  )
+  expect(await screen.findByText("Intel")).toBeInTheDocument()
+  expect(await screen.findByRole("status")).toHaveTextContent("fileSaved")
 })

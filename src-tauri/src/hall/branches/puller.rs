@@ -286,12 +286,13 @@ async fn start_session(
         ));
     }
     let id = dispatch_id(issuer.id(), client_id);
+    let member_ref = a.workspace.clone();
     let receipt = inbox::receive_verified(
         db,
         issuer,
         Envelope {
             dispatch_id: id.clone(),
-            member_ref: a.workspace.clone(),
+            member_ref: member_ref.clone(),
             title: a
                 .title
                 .clone()
@@ -301,7 +302,24 @@ async fn start_session(
         },
     )
     .await?;
-    Ok(json!({ "sessionId": id, "status": receipt.status }))
+    let status = reported(db, issuer, &member_ref, receipt.status).await?;
+    Ok(json!({ "sessionId": id, "status": status }))
+}
+
+/// The inbox files everything as awaiting confirmation; when the intake rule
+/// will start it within moments, say so instead.
+async fn reported(
+    db: &DatabaseConnection,
+    issuer: &VerifiedIssuer,
+    member_ref: &str,
+    status: String,
+) -> Result<String, AppCommandError> {
+    if status == "awaiting_confirmation"
+        && grant::starts_on_its_own(db, issuer.id(), member_ref).await?
+    {
+        return Ok("starting".into());
+    }
+    Ok(status)
 }
 
 async fn read_session(
@@ -337,10 +355,73 @@ async fn read_session(
             }))
         })
         .transpose()?;
+    let looked_at = intake.is_some();
     if let (Some(object), Some(intake)) = (value.as_object_mut(), intake) {
         object.insert("intake".into(), intake);
     }
+    // `status` is what the session is doing now; the request's own status
+    // (accepted, say) stays as `requestStatus`.
+    let request = report.item.receipt.status.as_str();
+    let task = report.task.as_ref();
+    let (status, waiting) = match (request, task) {
+        ("rejected", _) => ("rejected".to_owned(), None),
+        (_, Some(t)) if t.status == "queued" => (
+            t.status.clone(),
+            Some(waiting_for(db, &t.task_id).await?),
+        ),
+        (_, Some(t)) => (t.status.clone(), None),
+        ("awaiting_confirmation", None) => {
+            let member_ref = report.item.receipt.member_ref.clone();
+            // Once the rule has looked and left it, only a person can start it.
+            if !looked_at && grant::starts_on_its_own(db, issuer.id(), &member_ref).await? {
+                ("starting".to_owned(), None)
+            } else {
+                (
+                    "awaiting_confirmation".to_owned(),
+                    Some("the branch owner to accept it"),
+                )
+            }
+        }
+        (_, None) => ("starting".to_owned(), None),
+    };
+    if let Some(object) = value.as_object_mut() {
+        object.insert("requestStatus".into(), json!(request));
+        object.insert("status".into(), json!(status));
+        if let Some(waiting) = waiting {
+            object.insert("waitingFor".into(), json!(waiting));
+        }
+    }
     Ok(value)
+}
+
+/// What queued work waits for, in the sender's terms.
+async fn waiting_for(db: &DatabaseConnection, task: &str) -> Result<&'static str, AppCommandError> {
+    let row = db
+        .query_one(sql(
+            "SELECT EXISTS(SELECT 1 FROM hall_task_attempt b JOIN hall_task_dispatch d \
+             ON d.attempt_id=b.attempt_id WHERE b.member_id=t.member_id \
+             AND b.status='interrupted' AND d.review_required=1) AS review, \
+             EXISTS(SELECT 1 FROM hall_task_attempt b WHERE b.member_id=t.member_id \
+             AND b.task_id<>t.task_id AND b.status IN \
+             ('starting','running','awaiting_permission','cancel_requested')) AS busy \
+             FROM hall_task t WHERE t.task_id=?",
+            vec![task.into()],
+        ))
+        .await
+        .map_err(storage)?;
+    let flag = |name: &str| -> Result<bool, AppCommandError> {
+        Ok(match &row {
+            Some(r) => r.try_get::<bool>("", name).map_err(storage)?,
+            None => false,
+        })
+    };
+    Ok(if flag("review")? {
+        "the branch owner to review an earlier run in this workspace"
+    } else if flag("busy")? {
+        "another run in this workspace to finish"
+    } else {
+        "a free slot: the branch is running as much as it allows at once"
+    })
 }
 
 fn cursor_of(cursor: Option<&str>) -> Result<i64, AppCommandError> {
@@ -355,6 +436,13 @@ fn cursor_of(cursor: Option<&str>) -> Result<i64, AppCommandError> {
         .unwrap_or(0))
 }
 
+/// A message's status and update time: its task's status once it has one,
+/// so stopped work reads `cancelled` rather than the request's `accepted`.
+const SESSION_STATE: &str = "CASE WHEN i.status<>'rejected' AND k.status IS NOT NULL \
+     THEN k.status ELSE i.status END AS status,i.updated_at FROM hall_branch_inbox i \
+     LEFT JOIN hall_branch_task_binding b ON b.issuer_id=i.issuer_id \
+     AND b.dispatch_id=i.dispatch_id LEFT JOIN hall_task k ON k.task_id=b.task_id";
+
 async fn list_sessions(
     db: &DatabaseConnection,
     issuer: &VerifiedIssuer,
@@ -367,10 +455,12 @@ async fn list_sessions(
     }
     let rows = db
         .query_all(sql(
-            "SELECT i.dispatch_id,i.title,i.status,i.updated_at FROM hall_branch_inbox i \
-             WHERE i.issuer_id=? AND NOT EXISTS(SELECT 1 FROM hall_pull_turn t \
-             WHERE t.issuer_id=i.issuer_id AND t.dispatch_id=i.dispatch_id) \
-             ORDER BY i.created_at DESC,i.dispatch_id LIMIT ? OFFSET ?",
+            &format!(
+                "SELECT i.dispatch_id,i.title,{SESSION_STATE} WHERE i.issuer_id=? \
+                 AND NOT EXISTS(SELECT 1 FROM hall_pull_turn t \
+                 WHERE t.issuer_id=i.issuer_id AND t.dispatch_id=i.dispatch_id) \
+                 ORDER BY i.created_at DESC,i.dispatch_id LIMIT ? OFFSET ?"
+            ),
             vec![issuer.id().into(), (limit + 1).into(), offset.into()],
         ))
         .await
@@ -384,7 +474,7 @@ async fn list_sessions(
             None
         } else {
             db.query_one(sql(
-                "SELECT status,updated_at FROM hall_branch_inbox WHERE issuer_id=? AND dispatch_id=?",
+                &format!("SELECT {SESSION_STATE} WHERE i.issuer_id=? AND i.dispatch_id=?"),
                 vec![issuer.id().into(), latest.into()],
             ))
             .await
@@ -445,13 +535,36 @@ async fn stop_session(
         return Ok(json!({ "stopRequested": true, "droppedQueued": 0 }));
     }
     if withdrawn {
-        return Ok(json!({ "stopRequested": true, "droppedQueued": 0 }));
+        // Its task, made but not started, ends too, so it reads as stopped.
+        let dropped = match &task {
+            Some(task) => drop_unstarted(db, task).await?,
+            None => true,
+        };
+        if dropped {
+            return Ok(json!({ "stopRequested": true, "droppedQueued": i32::from(task.is_some()) }));
+        }
     }
     let stopped = match task {
         Some(task) => host.cancel(&task).await?,
         None => false,
     };
     Ok(json!({ "stopRequested": stopped, "droppedQueued": 0 }))
+}
+
+/// Cancels a task that has not started. False when it already has, so the
+/// caller stops the run instead.
+async fn drop_unstarted(db: &DatabaseConnection, task: &str) -> Result<bool, AppCommandError> {
+    let t = crate::hall::tasks::get_task(db, task.to_owned()).await?.task;
+    Ok(match t.status.as_str() {
+        "draft" => crate::hall::tasks::cancel_task(db, task.to_owned(), t.revision)
+            .await
+            .is_ok(),
+        "queued" => crate::hall::tasks::queue::QueueHost::new(db.clone(), 1)?
+            .cancel_queued(task, t.revision)
+            .await
+            .is_ok(),
+        _ => false,
+    })
 }
 
 /// The newest message of a session that was actually filed: its number (the
@@ -595,18 +708,20 @@ async fn send_message(
         .await
         .map_err(storage)?;
     }
+    let member_ref: String = first.try_get("", "member_ref").map_err(storage)?;
     let receipt = inbox::receive_verified(
         db,
         issuer,
         Envelope {
             dispatch_id: id.clone(),
-            member_ref: first.try_get("", "member_ref").map_err(storage)?,
+            member_ref: member_ref.clone(),
             title: first.try_get("", "title").map_err(storage)?,
             description: a.text.clone(),
         },
     )
     .await?;
-    Ok(json!({ "sessionId": a.session_id, "messageId": id, "status": receipt.status }))
+    let status = reported(db, issuer, &member_ref, receipt.status).await?;
+    Ok(json!({ "sessionId": a.session_id, "messageId": id, "status": status }))
 }
 
 /// Runs one operation as the trusted sender this source is bound to.

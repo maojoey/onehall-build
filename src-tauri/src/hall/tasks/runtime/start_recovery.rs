@@ -198,6 +198,17 @@ impl Coordinator {
         }) {
             return Err(denied());
         }
+        // The macOS rule for intake-rule work, as when the launch failed.
+        let status = if status == AbortStatus::ExitUnverified
+            && observation.as_ref().is_some_and(|o| o.macos_known_exited())
+            && crate::hall::tasks::review::intake_tier(self.database(), task)
+                .await?
+                .is_some()
+        {
+            AbortStatus::ExitVerified
+        } else {
+            status
+        };
         let tx = self.database().begin().await.map_err(storage_error)?;
         let changed=tx.execute(Statement::from_sql_and_values(DbBackend::Sqlite,
             "UPDATE hall_task_dispatch SET review_required=review_required WHERE attempt_id=? AND claim_id=? AND host_epoch=? AND review_required=1",

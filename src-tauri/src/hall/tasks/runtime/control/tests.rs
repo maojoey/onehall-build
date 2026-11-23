@@ -394,3 +394,55 @@ async fn an_intake_run_whose_known_processes_all_exited_is_finished_on_macos() {
     assert!(done.runtimes[0].exit_confirmed_at.is_some());
     assert_eq!(done.task.status, "cancelled");
 }
+
+#[tokio::test]
+async fn a_failed_launch_of_intake_work_does_not_hold_its_workspace_on_macos() {
+    let (dir, c, s, f) = setup(true).await;
+    let id = queued_by_intake(&s, c.co.database(), dir.path(), "intake-launch").await;
+    f.best_effort.store(true, Ordering::SeqCst);
+    f.exited.store(true, Ordering::SeqCst);
+    // Fails after the agent was launched, like a dead adapter.
+    f.fail_activate.store(true, Ordering::SeqCst);
+    assert!(c.dispatch(id.clone(), 2).await.is_err());
+    let d = get_task(c.co.database(), id.clone()).await.unwrap();
+    assert_eq!(d.runtimes[0].stage, "terminal");
+    assert!(d.runtimes[0].exit_confirmed_at.is_some());
+    assert_eq!(d.task.status, "failed");
+}
+
+#[tokio::test]
+async fn recover_clears_a_parked_failed_launch_of_intake_work_on_macos() {
+    let (dir, c, s, f) = setup(true).await;
+    let id = queued(&s, dir.path(), "intake-parked").await;
+    f.best_effort.store(true, Ordering::SeqCst);
+    f.exited.store(true, Ordering::SeqCst);
+    // Fails after the agent was launched, like a dead adapter.
+    f.fail_activate.store(true, Ordering::SeqCst);
+    assert!(c.dispatch(id.clone(), 2).await.is_err());
+    // Parked as before the fix: not yet known as intake-rule work.
+    let parked = get_task(c.co.database(), id.clone()).await.unwrap();
+    assert_eq!(parked.runtimes[0].stage, "needs_review");
+    intake_run(c.co.database(), &id).await;
+    let recovered = c.recover(id.clone()).await.unwrap();
+    assert_eq!(recovered.runtimes[0].stage, "terminal");
+    assert!(recovered.runtimes[0].exit_confirmed_at.is_some());
+}
+
+/// Like `queued`, but filed by an intake rule before review, as the branch does.
+async fn queued_by_intake(
+    s: &axum_test::TestServer,
+    db: &sea_orm::DatabaseConnection,
+    dir: &std::path::Path,
+    name: &str,
+) -> String {
+    let (m, snap) = fixture(s, dir, name).await;
+    value(post(s, "hall_set_member_enabled", json!({"memberId":m["memberId"],"enabled":true})).await);
+    let id = value(post(s, "hall_create_task", input(&m, &snap)).await)["taskId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    intake_run(db, &id).await;
+    let p = value(post(s, "hall_review_task", json!({"taskId":id})).await);
+    value(post(s,"hall_approve_task",json!({"approval":{"taskId":id,"expectedRevision":1,"planHash":p["planHash"],"submissionId":uuid::Uuid::new_v4().to_string()}})).await);
+    id
+}

@@ -474,9 +474,39 @@ enum Choice {
     Refuse(&'static str),
 }
 
-async fn choose(db: &DatabaseConnection, p: &Pending) -> Result<Choice, AppCommandError> {
-    let list = workspaces(db, &p.grant_id).await?;
-    let wanted = p.member_ref.trim();
+/// Whether the intake rule will start work just filed from `issuer` on its
+/// own, so the sender is not told it waits for a person.
+pub(super) async fn starts_on_its_own(
+    db: &DatabaseConnection,
+    issuer: &str,
+    member_ref: &str,
+) -> Result<bool, AppCommandError> {
+    let grant = db
+        .query_one(sql(
+            "SELECT g.grant_id FROM hall_branch_grant g \
+             JOIN hall_branch_trust t ON t.issuer_id=g.issuer_id AND t.enabled=1 \
+             WHERE g.issuer_id=? AND g.enabled=1 AND g.auto_start=1",
+            vec![issuer.into()],
+        ))
+        .await
+        .map_err(storage)?;
+    let Some(grant) = grant else {
+        return Ok(false);
+    };
+    let grant: String = grant.try_get("", "grant_id").map_err(storage)?;
+    Ok(matches!(
+        choose(db, &grant, member_ref).await?,
+        Choice::Member(_)
+    ))
+}
+
+async fn choose(
+    db: &DatabaseConnection,
+    grant_id: &str,
+    member_ref: &str,
+) -> Result<Choice, AppCommandError> {
+    let list = workspaces(db, grant_id).await?;
+    let wanted = member_ref.trim();
     let hit = if UNSPECIFIED.contains(&wanted) {
         match list.as_slice() {
             [only] => Some(only),
@@ -544,7 +574,7 @@ async fn intake(db: &DatabaseConnection) -> Result<(), AppCommandError> {
     .await
     .map_err(storage)?;
     for p in pending {
-        let member = match choose(db, &p).await? {
+        let member = match choose(db, &p.grant_id, &p.member_ref).await? {
             Choice::Member(m) => m,
             Choice::Manual(reason) => {
                 record(db, &p, None, "manual", reason).await?;

@@ -16,6 +16,9 @@ use tokio::sync::{Mutex, Semaphore};
 static WRITES: Mutex<()> = Mutex::const_new(());
 static PROBES: Semaphore = Semaphore::const_new(8);
 const REGISTRY_LIMIT: usize = 32;
+// Stands in for the address of a branch that only pulls work. `.invalid` can
+// never resolve, so nothing is ever sent there.
+const PULL_ONLY_ENDPOINT: &str = "http://pull-only.invalid";
 
 pub(super) fn database_error(_: impl std::fmt::Display) -> AppCommandError {
     AppCommandError::io_error("Branch registry database operation failed")
@@ -46,6 +49,7 @@ struct Row {
     revision: i64,
     status: String,
     checked_at: Option<String>,
+    pull_only: bool,
 }
 impl Row {
     fn summary(&self) -> HallBranchSummary {
@@ -61,9 +65,12 @@ impl Row {
                 _ => BranchStatus::Unknown,
             },
             checked_at: self.checked_at.clone(),
+            pull_only: self.pull_only,
         }
     }
 }
+const ROWS: &str = "SELECT b.*, r.base_url = ? AS pull_only FROM hall_branch b \
+    JOIN remote_workspace_connection r ON r.id = b.connection_id";
 fn sql(query: &str, values: Vec<sea_orm::Value>) -> Statement {
     Statement::from_sql_and_values(DbBackend::Sqlite, query, values)
 }
@@ -71,8 +78,8 @@ async fn row(db: &DatabaseConnection, id: &str) -> Result<Row, AppCommandError> 
     validate_uuid(id)?;
     let result = db
         .query_one(sql(
-            "SELECT * FROM hall_branch WHERE id = ?",
-            vec![id.into()],
+            &format!("{ROWS} WHERE b.id = ?"),
+            vec![PULL_ONLY_ENDPOINT.into(), id.into()],
         ))
         .await
         .map_err(database_error)?
@@ -80,7 +87,10 @@ async fn row(db: &DatabaseConnection, id: &str) -> Result<Row, AppCommandError> 
     Row::from_query_result(&result, "").map_err(database_error)
 }
 pub async fn list(db: &DatabaseConnection) -> Result<Vec<HallBranchSummary>, AppCommandError> {
-    db.query_all(sql("SELECT * FROM hall_branch ORDER BY name,id", vec![]))
+    db.query_all(sql(
+        &format!("{ROWS} ORDER BY b.name, b.id"),
+        vec![PULL_ONLY_ENDPOINT.into()],
+    ))
         .await
         .map_err(database_error)?
         .iter()
@@ -95,14 +105,25 @@ pub async fn register(
     db: &DatabaseConnection,
     input: RegisterBranchInput,
 ) -> Result<HallBranchSummary, AppCommandError> {
-    let endpoint = validate_endpoint(&input.base_url)?;
+    let pull_only = input.base_url.trim().is_empty() && input.token.trim().is_empty();
+    let (endpoint, token) = if pull_only {
+        if !input.headers.is_empty() {
+            return Err(AppCommandError::invalid_input(
+                "A branch without an address takes no headers",
+            ));
+        }
+        // Never used: nothing is sent to a pull-only branch.
+        (PULL_ONLY_ENDPOINT.to_owned(), uuid::Uuid::new_v4().simple().to_string())
+    } else {
+        (validate_endpoint(&input.base_url)?, input.token.clone())
+    };
     let name = input.name.trim();
     if name.is_empty() || name.chars().count() > 128 || name.chars().any(char::is_control) {
         return Err(AppCommandError::invalid_input(
             "Branch name must have 1 to 128 characters",
         ));
     }
-    let headers = super::validation::credentials(&input.token, &input.headers)?;
+    let headers = super::validation::credentials(&token, &input.headers)?;
     let _guard = WRITES.lock().await;
     let txn = db.begin().await.map_err(database_error)?;
     let count = txn
@@ -117,7 +138,7 @@ pub async fn register(
             "Branch registry limit reached (32)",
         ));
     }
-    let connection = remote::create(&txn, name, &endpoint, &input.token, &headers)
+    let connection = remote::create(&txn, name, &endpoint, &token, &headers)
         .await
         .map_err(|_| database_error("connection"))?;
     let id = uuid::Uuid::new_v4().to_string();
@@ -135,6 +156,7 @@ pub async fn register(
         revision: 1,
         status: BranchStatus::Unknown,
         checked_at: None,
+        pull_only,
     })
 }
 pub async fn set_enabled(
@@ -164,6 +186,11 @@ pub(super) async fn target(db: &DatabaseConnection, id: &str) -> Result<Target, 
     if !row.enabled {
         return Err(AppCommandError::permission_denied("Branch is disabled"));
     }
+    if row.pull_only {
+        return Err(AppCommandError::invalid_input(
+            "This branch only pulls work; it has no address to send to",
+        ));
+    }
     let mut connection = remote::get_registered(db, row.connection_id)
         .await
         .map_err(database_error)?
@@ -180,6 +207,10 @@ pub async fn probe(
     db: &DatabaseConnection,
     id: &str,
 ) -> Result<HallBranchSummary, AppCommandError> {
+    let current = row(db, id).await?;
+    if current.pull_only && current.enabled {
+        return pull_status(db, &current).await;
+    }
     let _permit = PROBES
         .try_acquire()
         .map_err(|_| AppCommandError::network("Branch probes are busy; retry shortly"))?;
@@ -209,6 +240,34 @@ pub async fn probe(
     .await
     .map_err(database_error)?;
     Ok(row(db, id).await?.summary())
+}
+
+// A pull-only branch is online while it holds a pull lease.
+async fn pull_status(db: &DatabaseConnection, current: &Row) -> Result<HallBranchSummary, AppCommandError> {
+    let now = chrono::Utc::now();
+    let pulling = db
+        .query_one(sql(
+            "SELECT 1 FROM hall_pull_credential WHERE branch_id = ? AND lease_expires_at > ?",
+            vec![
+                current.id.clone().into(),
+                now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true).into(),
+            ],
+        ))
+        .await
+        .map_err(database_error)?
+        .is_some();
+    db.execute(sql(
+        "UPDATE hall_branch SET status=?, checked_at=? WHERE id=? AND revision=?",
+        vec![
+            if pulling { "online" } else { "unreachable" }.into(),
+            now.to_rfc3339().into(),
+            current.id.clone().into(),
+            current.revision.into(),
+        ],
+    ))
+    .await
+    .map_err(database_error)?;
+    Ok(row(db, &current.id).await?.summary())
 }
 
 // Kept in its own small module; used by the native-only IPC wrapper and tests.

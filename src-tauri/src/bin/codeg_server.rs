@@ -976,12 +976,15 @@ fn default_data_dir() -> PathBuf {
 fn hall_dispatch_local() -> ExitCode {
     use std::io::Read;
     let mut input = Vec::new();
-    let output = (|| -> Result<serde_json::Value, ()> {
+    // Each failure says what to fix. Only fixed texts and the operation's own
+    // message are printed, never paths or request contents.
+    let output = (|| -> Result<serde_json::Value, String> {
         std::io::stdin()
             .take(16 * 1024 + 1)
             .read_to_end(&mut input)
-            .map_err(|_| ())?;
-        let request = codeg_lib::hall::branches::local::parse_input(&input).map_err(|_| ())?;
+            .map_err(|_| "Could not read the request from standard input".to_owned())?;
+        let request = codeg_lib::hall::branches::local::parse_input(&input)
+            .map_err(|_| "The request is not a valid local dispatch action".to_owned())?;
         let directory = std::env::var("CODEG_DATA_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|_| default_data_dir());
@@ -991,31 +994,42 @@ fn hall_dispatch_local() -> ExitCode {
         } else {
             "codeg.db"
         };
-        codeg_lib::hall::branches::local::prepare_database(&directory, database_name)
-            .map_err(|_| ())?;
+        codeg_lib::hall::branches::local::prepare_database(&directory, database_name).map_err(
+            |_| {
+                "The data folder and its database must be yours and private: folder mode 700, \
+                 database mode 600, no symbolic links on the way"
+                    .to_owned()
+            },
+        )?;
         if directory
             .join(codeg_lib::commands::backup::restore::PENDING_MARKER)
             .try_exists()
-            .map_err(|_| ())?
+            .map_err(|_| "Could not check for a pending backup restore".to_owned())?
         {
-            return Err(());
+            return Err(
+                "A backup restore is waiting; start OneHall once to finish it, then retry".into(),
+            );
         }
         // Respect the existing standalone/exclusive runtime lock. Shared with
         // ordinary services; never swap a database beneath another process.
         let _lock = codeg_lib::runtime_lock::try_shared(&directory)
-            .map_err(|_| ())?
-            .ok_or(())?;
+            .map_err(|_| "Could not check whether OneHall is using this data folder".to_owned())?
+            .ok_or_else(|| {
+                "OneHall is running on this data folder; stop it, run this again, \
+                 then start it"
+                    .to_owned()
+            })?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
-            .map_err(|_| ())?;
+            .map_err(|_| "Could not start".to_owned())?;
         runtime.block_on(async {
             let db = codeg_lib::db::init_database(&directory, env!("CARGO_PKG_VERSION"))
                 .await
-                .map_err(|_| ())?;
+                .map_err(|_| "Could not open the database".to_owned())?;
             codeg_lib::hall::branches::local::execute(&db.conn, request)
                 .await
-                .map_err(|_| ())
+                .map_err(|e| e.message)
         })
     })();
     match output {
@@ -1023,8 +1037,8 @@ fn hall_dispatch_local() -> ExitCode {
             println!("{value}");
             ExitCode::SUCCESS
         }
-        Err(()) => {
-            println!("{{\"error\":\"Local dispatch operation failed; check request, protected storage and current revision\"}}");
+        Err(message) => {
+            println!("{}", serde_json::json!({ "error": message }));
             ExitCode::from(2)
         }
     }

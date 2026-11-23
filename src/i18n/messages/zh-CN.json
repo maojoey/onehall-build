@@ -5805,7 +5805,9 @@
         "note": "由那台机器上的人接收任务并选择由哪位成员执行。",
         "anyMember": "由对方决定",
         "pickNote": "选一个成员可以点名让他做；对方机器上的人仍需确认接收。"
-      }
+      },
+      "pullOnly": "只从总堂领取任务",
+      "addressOptional": "分堂用连接文件自己来领取任务时，地址和令牌留空即可。"
     },
     "artifacts": {
       "title": "任务文件与状态",
@@ -5932,7 +5934,9 @@
       "desktopOnly": "连接文件只能在 OneHall 桌面应用里保存。",
       "noBranches": "还没有登记分堂。",
       "makeFile": "保存连接文件…",
-      "fileSaved": "已保存 {name} 的连接文件。到那台分堂上打开它，然后删除这个文件。"
+      "fileSaved": "已保存 {name} 的连接文件。到那台分堂上打开它，然后删除这个文件。",
+      "newBranchName": "新分堂名称",
+      "newBranch": "新建并保存连接文件…"
     }
   },
   "RemoteWorkspace": {

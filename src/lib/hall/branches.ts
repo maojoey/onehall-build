@@ -7,6 +7,9 @@ export interface HallBranchSummary {
   revision: number
   status: "unknown" | "online" | "unreachable" | "auth_failed"
   checkedAt: string | null
+  /** Registered without an address: it only pulls work from headquarters.
+   *  Missing from servers older than 0.40.1. */
+  pullOnly?: boolean
 }
 
 /** This client stays attached to headquarters even while viewing a branch. */
@@ -24,7 +27,8 @@ export function branchClient(headquartersConnectionId: number | null) {
     list: () => call<HallBranchSummary[]>("hall_list_branches"),
     probe: (branchId: string) =>
       call<HallBranchSummary>("hall_probe_branch", { branchId }),
-    register: (input: { name: string; baseUrl: string; token: string }) =>
+    /** Leave out the address and token for a branch that only pulls work. */
+    register: (input: { name: string; baseUrl?: string; token?: string }) =>
       call<HallBranchSummary>("hall_register_branch", { input }),
     setEnabled: (branch: HallBranchSummary, enabled: boolean) =>
       call<HallBranchSummary>("hall_set_branch_enabled", {

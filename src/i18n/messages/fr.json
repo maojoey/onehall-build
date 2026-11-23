@@ -5785,7 +5785,9 @@
         "note": "La personne sur cette machine accepte la tâche et choisit quel membre l'exécute.",
         "anyMember": "Les laisser choisir",
         "pickNote": "Choisissez un membre pour le demander nommément. La personne sur cette machine accepte toujours la tâche."
-      }
+      },
+      "pullOnly": "Récupère seulement le travail du siège",
+      "addressOptional": "Laissez l’adresse et le jeton vides si l’antenne se connecte avec un fichier de connexion et vient chercher son travail elle-même."
     },
     "artifacts": {
       "title": "Fichiers et état de la tâche",
@@ -5912,7 +5914,9 @@
       "desktopOnly": "Les fichiers de connexion ne peuvent être enregistrés que depuis l'application de bureau OneHall.",
       "noBranches": "Aucune succursale enregistrée.",
       "makeFile": "Enregistrer le fichier de connexion…",
-      "fileSaved": "Fichier de connexion de {name} enregistré. Ouvrez-le sur cette succursale, puis supprimez le fichier."
+      "fileSaved": "Fichier de connexion de {name} enregistré. Ouvrez-le sur cette succursale, puis supprimez le fichier.",
+      "newBranchName": "Nom de la nouvelle antenne",
+      "newBranch": "Ajouter et enregistrer le fichier de connexion…"
     }
   },
   "RemoteWorkspace": {

@@ -15,6 +15,7 @@ async fn derived_connections_are_stable_concurrent_and_refresh_hq_credentials_on
         revision: 1,
         status: BranchStatus::Unknown,
         checked_at: None,
+        pull_only: false,
     };
     let server = axum_test::TestServer::builder()
         .http_transport()
@@ -112,6 +113,7 @@ async fn changing_headquarters_credentials_during_discovery_cannot_save_a_stale_
         revision: 1,
         status: BranchStatus::Unknown,
         checked_at: None,
+        pull_only: false,
     };
     let entered = Arc::new(Notify::new());
     let release = Arc::new(Semaphore::new(0));

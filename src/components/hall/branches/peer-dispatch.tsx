@@ -7,6 +7,7 @@ import type { HallBranchSummary } from "@/lib/hall/branches"
 import { useRemoteConnection } from "@/contexts/remote-connection-context"
 import { toErrorMessage } from "@/lib/app-error"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 
 export interface PeerSessionChoice {
@@ -176,6 +177,7 @@ function BranchFiles({ client }: { client: PeerClient }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [newName, setNewName] = useState("")
   useEffect(() => {
     let live = true
     client
@@ -206,6 +208,25 @@ function BranchFiles({ client }: { client: PeerClient }) {
       setBusy(null)
     }
   }
+  async function add() {
+    const name = newName.trim()
+    if (!name || busy) return
+    setError(null)
+    setMessage(null)
+    setBusy("new")
+    let branch: HallBranchSummary
+    try {
+      branch = await client.addBranch(name)
+    } catch (e) {
+      setError(toErrorMessage(e))
+      setBusy(null)
+      return
+    }
+    setBusy(null)
+    setNewName("")
+    setBranches((list) => [...(list ?? []), branch])
+    await make(branch)
+  }
   return (
     <div className="space-y-2">
       <h3 className="text-sm font-medium">{t("connectTitle")}</h3>
@@ -215,6 +236,30 @@ function BranchFiles({ client }: { client: PeerClient }) {
       )}
       {branches?.length === 0 && (
         <p className="text-sm text-muted-foreground">{t("noBranches")}</p>
+      )}
+      {save && (
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void add()
+          }}
+        >
+          <Input
+            aria-label={t("newBranchName")}
+            placeholder={t("newBranchName")}
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            maxLength={120}
+          />
+          <Button
+            type="submit"
+            size="sm"
+            disabled={!newName.trim() || busy !== null}
+          >
+            {t("newBranch")}
+          </Button>
+        </form>
       )}
       <ul className="space-y-1 text-sm">
         {branches?.map((b) => (

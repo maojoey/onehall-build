@@ -5785,7 +5785,9 @@
         "note": "Die Person an diesem Rechner nimmt die Aufgabe an und wählt, welches Mitglied sie ausführt.",
         "anyMember": "Dort entscheiden lassen",
         "pickNote": "Wähle ein Mitglied, um es namentlich anzufragen. Die Person an dem Rechner nimmt die Aufgabe weiterhin an."
-      }
+      },
+      "pullOnly": "Holt nur Arbeit von der Zentrale ab",
+      "addressOptional": "Lass Adresse und Token leer, wenn die Zweigstelle sich mit einer Verbindungsdatei verbindet und ihre Arbeit selbst abholt."
     },
     "artifacts": {
       "title": "Aufgabendateien und Status",
@@ -5912,7 +5914,9 @@
       "desktopOnly": "Verbindungsdateien können nur in der OneHall-Desktop-App gespeichert werden.",
       "noBranches": "Keine Filialen registriert.",
       "makeFile": "Verbindungsdatei speichern…",
-      "fileSaved": "Verbindungsdatei für {name} gespeichert. Öffnen Sie sie auf dieser Filiale und löschen Sie die Datei danach."
+      "fileSaved": "Verbindungsdatei für {name} gespeichert. Öffnen Sie sie auf dieser Filiale und löschen Sie die Datei danach.",
+      "newBranchName": "Name der neuen Zweigstelle",
+      "newBranch": "Hinzufügen und Verbindungsdatei speichern…"
     }
   },
   "RemoteWorkspace": {

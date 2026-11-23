@@ -5785,7 +5785,9 @@
         "note": "由那台機器上的人接收任務並選擇由哪位成員執行。",
         "anyMember": "由對方決定",
         "pickNote": "選一個成員可以點名讓他做；對方機器上的人仍需確認接收。"
-      }
+      },
+      "pullOnly": "只從總堂領取任務",
+      "addressOptional": "分堂用連接檔案自己來領取任務時，地址和權杖留空即可。"
     },
     "artifacts": {
       "title": "任務檔案與狀態",
@@ -5912,7 +5914,9 @@
       "desktopOnly": "連接檔案只能在 OneHall 桌面應用裡儲存。",
       "noBranches": "尚未登記分堂。",
       "makeFile": "儲存連接檔案…",
-      "fileSaved": "已儲存 {name} 的連接檔案。到那台分堂上開啟它，然後刪除這個檔案。"
+      "fileSaved": "已儲存 {name} 的連接檔案。到那台分堂上開啟它，然後刪除這個檔案。",
+      "newBranchName": "新分堂名稱",
+      "newBranch": "新建並儲存連接檔案…"
     }
   },
   "RemoteWorkspace": {

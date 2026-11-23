@@ -350,6 +350,20 @@ impl Coordinator {
                     Some(id) => self.port.start_observation(id).await,
                     None => None,
                 };
+                // The same macOS rule as a finished run: a failed launch of
+                // intake-rule work must not hold its workspace for review.
+                let status = if status == AbortStatus::ExitUnverified
+                    && observation
+                        .as_ref()
+                        .is_some_and(|o| o.macos_known_exited())
+                    && crate::hall::tasks::review::intake_tier(&self.host.db, &c.task_id)
+                        .await?
+                        .is_some()
+                {
+                    AbortStatus::ExitVerified
+                } else {
+                    status
+                };
                 self.failed_start(&c, status, code, observation).await?;
                 return Err(denied());
             }
@@ -737,11 +751,7 @@ impl Coordinator {
             // having exited is enough; otherwise each run would wait for the
             // owner and block its workspace.
             if proof.is_none()
-                && report.reason == "descendant_coverage_unconfirmed"
-                && report.root_reaped
-                && report.known_reaped == report.known_processes
-                && report.pending_spawns == 0
-                && report.coverage == "macos_process_group_best_effort"
+                && report.macos_known_exited()
                 && crate::hall::tasks::review::intake_tier(&self.host.db, &c.task_id)
                     .await?
                     .is_some()

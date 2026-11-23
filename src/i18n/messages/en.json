@@ -5805,7 +5805,9 @@
         "note": "The person on that machine accepts the task and chooses which member runs it.",
         "anyMember": "Let them choose",
         "pickNote": "Pick a member to ask for them by name. The person on that machine still accepts the task."
-      }
+      },
+      "pullOnly": "Only pulls work from headquarters",
+      "addressOptional": "Leave the address and token empty for a branch that connects with a connection file and pulls its own work."
     },
     "artifacts": {
       "title": "Task files and status",
@@ -5932,7 +5934,9 @@
       "desktopOnly": "Connection files can only be saved from the OneHall desktop app.",
       "noBranches": "No branches registered.",
       "makeFile": "Save connection file…",
-      "fileSaved": "Saved the connection file for {name}. Open it on that branch, then delete the file."
+      "fileSaved": "Saved the connection file for {name}. Open it on that branch, then delete the file.",
+      "newBranchName": "New branch name",
+      "newBranch": "Add and save connection file…"
     }
   },
   "RemoteWorkspace": {

@@ -37,6 +37,18 @@ pub struct ExitObservation {
     pub reason: String,
     pub observed_at: DateTime<Utc>,
 }
+impl ExitObservation {
+    /// macOS sees only the processes that stayed in the run's process group.
+    /// True when every process the run knew of has exited and none is being
+    /// started; descendants that left the group stay unconfirmed.
+    pub fn macos_known_exited(&self) -> bool {
+        self.coverage == "macos_process_group_best_effort"
+            && self.reason == "descendant_coverage_unconfirmed"
+            && self.root_reaped
+            && self.known_reaped == self.known_processes
+            && self.pending_spawns == 0
+    }
+}
 struct Record {
     birth: Option<process::Birth>,
     reaped: bool,

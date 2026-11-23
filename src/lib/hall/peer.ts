@@ -22,6 +22,9 @@ export function peerClient(headquartersConnectionId: number | null) {
     allowSession: (conversationId: number, allowed: boolean) =>
       call<PeerStatus>("hall_peer_allow_session", { conversationId, allowed }),
     branches: () => call<HallBranchSummary[]>("hall_list_branches"),
+    /** A branch with no address: it connects with a file and pulls work. */
+    addBranch: (name: string) =>
+      call<HallBranchSummary>("hall_register_branch", { input: { name } }),
     /** Desktop only: the secret goes from headquarters straight to the file. */
     saveConnectionFile: desktop
       ? (branchId: string, path: string) =>

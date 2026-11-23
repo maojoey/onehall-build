@@ -221,6 +221,19 @@ async fn pulled_work_still_goes_through_the_intake_rule() {
         .await
         .unwrap();
     assert_eq!(visit(&w).await.unwrap(), 2);
+    // The sender learns the rule will start it, rather than that it waits.
+    let status = |id: String| {
+        let db = w.hq_db.clone();
+        let branch = w.hq_branch_id.clone();
+        async move {
+            pull::item(&db, &branch, &id).await.unwrap().result().unwrap()["status"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        }
+    };
+    assert_eq!(status(ok.item_id.clone()).await, "starting");
+    assert_eq!(status(bad.item_id.clone()).await, "awaiting_confirmation");
     struct Never;
     #[async_trait::async_trait]
     impl grant::Starter for Never {
@@ -829,4 +842,101 @@ async fn an_owner_session_reads_as_words_only_and_nothing_can_change_it() {
     // Nothing was written: no new work filed, the conversation as it was.
     assert_eq!(count(&w.branch_db, "hall_branch_inbox", "1=1").await, before);
     assert_eq!(stamp(&w.branch_db).await, snapshot);
+}
+
+async fn set_run(w: &World, task: &str, attempt_status: &str, task_status: &str) {
+    for (q, s) in [
+        ("UPDATE hall_task_attempt SET status=? WHERE task_id=?", attempt_status),
+        ("UPDATE hall_task SET status=? WHERE task_id=?", task_status),
+    ] {
+        w.branch_db
+            .execute(sql(q, vec![s.into(), task.into()]))
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn work_waiting_for_a_person_says_so() {
+    let w = world().await;
+    let session = ask(&w, "c1", start("worker", "Hold on")).await.unwrap()["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let seen = ask(&w, "r1", read(&session)).await.unwrap();
+    assert_eq!(seen["status"], "awaiting_confirmation");
+    assert_eq!(seen["waitingFor"], "the branch owner to accept it");
+}
+
+#[tokio::test]
+async fn queued_work_says_what_it_waits_for_and_stopped_work_reads_cancelled() {
+    let w = world().await;
+    auto_rule(&w).await;
+    let first = ask(&w, "c1", start("notes", "First")).await.unwrap()["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    grant::tick(&w.branch_db, &Idle).await.unwrap();
+    let first_task = task_of(&w, &first).await;
+    set_run(&w, &first_task, "running", "running").await;
+    let second = ask(&w, "c2", start("notes", "Second")).await.unwrap()["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    grant::tick(&w.branch_db, &Idle).await.unwrap();
+
+    let seen = ask(&w, "r1", read(&second)).await.unwrap();
+    assert_eq!(seen["status"], "queued");
+    assert_eq!(seen["requestStatus"], "accepted");
+    assert_eq!(seen["waitingFor"], "another run in this workspace to finish");
+
+    // The earlier run stopped part way and waits for the owner to look at it.
+    set_run(&w, &first_task, "interrupted", "interrupted").await;
+    w.branch_db
+        .execute(sql(
+            "INSERT INTO hall_task_dispatch(attempt_id,claim_id,host_epoch,review_required,created_at) \
+             SELECT attempt_id,'c','e',1,'x' FROM hall_task_attempt WHERE task_id=?",
+            vec![first_task.clone().into()],
+        ))
+        .await
+        .unwrap();
+    let seen = ask(&w, "r2", read(&second)).await.unwrap();
+    assert_eq!(
+        seen["waitingFor"],
+        "the branch owner to review an earlier run in this workspace"
+    );
+
+    // Stopping it ends its task too, and both views say so.
+    let stopped = ask(
+        &w,
+        "s1",
+        pull::Operation::StopSession(pull::StopSession {
+            session_id: second.clone(),
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(stopped["stopRequested"], true);
+    let seen = ask(&w, "r3", read(&second)).await.unwrap();
+    assert_eq!(seen["status"], "cancelled");
+    assert_eq!(seen["requestStatus"], "accepted");
+    assert!(seen.get("waitingFor").is_none());
+    let listed = ask(
+        &w,
+        "l1",
+        pull::Operation::ListSessions(pull::ListSessions {
+            limit: None,
+            cursor: None,
+            include_owner: false,
+        }),
+    )
+    .await
+    .unwrap();
+    let mine = listed["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["sessionId"] == second.as_str())
+        .unwrap();
+    assert_eq!(mine["status"], "cancelled");
 }

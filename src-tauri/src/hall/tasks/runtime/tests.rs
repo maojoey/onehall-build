@@ -117,6 +117,24 @@ impl RuntimePort for Fake {
             ),
         )
     }
+    async fn start_observation(&self, id: &StartIdentity) -> Option<ExitObservation> {
+        self.best_effort
+            .load(Ordering::SeqCst)
+            .then(|| ExitObservation {
+                attempt_id: id.owner.attempt.clone(),
+                lease_id: id.run.clone(),
+                scope_hash: id.owner.digest(),
+                root_birth_hash: None,
+                root_reaped: self.exited.load(Ordering::SeqCst),
+                known_processes: 1,
+                known_reaped: usize::from(self.exited.load(Ordering::SeqCst)),
+                pending_spawns: 0,
+                coverage: "macos_process_group_best_effort".into(),
+                complete: false,
+                reason: "descendant_coverage_unconfirmed".into(),
+                observed_at: Utc::now(),
+            })
+    }
     async fn exit_observation(&self, b: &Binding) -> Option<ExitObservation> {
         self.best_effort
             .load(Ordering::SeqCst)

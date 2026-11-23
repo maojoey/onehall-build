@@ -216,7 +216,7 @@ export function HallBranchDirectory({
                 <button
                   className="min-w-0 flex-1 text-left disabled:opacity-50"
                   type="button"
-                  disabled={!row.enabled || busy}
+                  disabled={!row.enabled || busy || row.pullOnly}
                   aria-current={
                     active?.branchId === row.id ? "page" : undefined
                   }
@@ -224,21 +224,27 @@ export function HallBranchDirectory({
                 >
                   <span className="block truncate font-medium">{row.name}</span>
                   <span className="text-xs text-muted-foreground">
-                    {t(row.enabled ? `status.${row.status}` : "disabled")}
+                    {!row.enabled
+                      ? t("disabled")
+                      : row.pullOnly
+                        ? t("pullOnly")
+                        : t(`status.${row.status}`)}
                   </span>
                 </button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy || !row.enabled}
-                  onClick={() => {
-                    setDispatchBranch(row)
-                    setTargetMember(null)
-                  }}
-                >
-                  {t("dispatch")}
-                </Button>
-                {!web && (
+                {!row.pullOnly && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || !row.enabled}
+                    onClick={() => {
+                      setDispatchBranch(row)
+                      setTargetMember(null)
+                    }}
+                  >
+                    {t("dispatch")}
+                  </Button>
+                )}
+                {!web && !row.pullOnly && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -301,11 +307,9 @@ export function HallBranchDirectory({
               onSubmit={(event) => {
                 event.preventDefault()
                 const generation = epoch.current
-                const input = {
-                  name: name.trim(),
-                  baseUrl: baseUrl.trim(),
-                  token,
-                }
+                const input = baseUrl.trim()
+                  ? { name: name.trim(), baseUrl: baseUrl.trim(), token }
+                  : { name: name.trim() }
                 setToken("")
                 setBusy(true)
                 setError(null)
@@ -340,7 +344,7 @@ export function HallBranchDirectory({
                 id="hall-branch-address"
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
-                required
+                required={token !== ""}
                 type="url"
               />
               <Label htmlFor="hall-branch-token">{t("credential")}</Label>
@@ -348,12 +352,12 @@ export function HallBranchDirectory({
                 id="hall-branch-token"
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
-                required
+                required={baseUrl.trim() !== ""}
                 type="password"
                 autoComplete="off"
               />
               <p className="text-xs text-muted-foreground">
-                {t("credentialHint")}
+                {t("credentialHint")} {t("addressOptional")}
               </p>
               <Button type="submit" disabled={busy}>
                 {t("register")}

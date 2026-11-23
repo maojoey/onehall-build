@@ -42,7 +42,7 @@ async fn registration_returns_public_summary_without_credentials_or_url() {
     let json = serde_json::to_value(&summary).unwrap();
     assert_eq!(
         json,
-        serde_json::json!({"id":summary.id,"name":"Branch A","enabled":true,"revision":1,"status":"unknown","checkedAt":null})
+        serde_json::json!({"id":summary.id,"name":"Branch A","enabled":true,"revision":1,"status":"unknown","checkedAt":null,"pullOnly":false})
     );
     assert!(!json.to_string().contains("secret"));
     assert!(!json.to_string().contains("127.0.0.1"));
@@ -137,4 +137,37 @@ async fn probe_records_only_redacted_status_for_authenticated_health() {
         BranchStatus::Unreachable
     );
     assert!(service::probe(&db.conn, "../../health").await.is_err());
+}
+
+#[tokio::test]
+async fn a_branch_without_an_address_only_pulls() {
+    let db = fresh_in_memory_db().await;
+    let partial = RegisterBranchInput {
+        token: String::new(),
+        ..input("http://127.0.0.1:3080")
+    };
+    assert!(service::register(&db.conn, partial).await.is_err());
+    let summary = service::register(
+        &db.conn,
+        RegisterBranchInput {
+            name: "Pull".into(),
+            base_url: String::new(),
+            token: String::new(),
+            headers: vec![],
+        },
+    )
+    .await
+    .unwrap();
+    assert!(summary.pull_only);
+    let listed = service::list(&db.conn).await.unwrap();
+    assert!(listed[0].pull_only);
+    let direct = service::register(&db.conn, input("http://127.0.0.1:3080"))
+        .await
+        .unwrap();
+    assert!(!direct.pull_only);
+    // Not pulling yet: reported as unreachable without any network request.
+    let probed = service::probe(&db.conn, &summary.id).await.unwrap();
+    assert_eq!(probed.status, BranchStatus::Unreachable);
+    let refused = service::target(&db.conn, &summary.id).await.err().unwrap();
+    assert!(refused.to_string().contains("only pulls"), "{refused}");
 }

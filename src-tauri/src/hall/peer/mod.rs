@@ -231,7 +231,8 @@ pub fn schemas() -> Vec<Value> {
         ),
         tool(
             "peer_read_session",
-            "Read a session's state, its latest result, and why the branch refused it, if it did. \
+            "Read a session's state (status; while it waits, waitingFor says for what), its \
+             latest result, and why the branch refused it, if it did. \
              A sessionId that starts with owner: is one of the branch owner's own sessions: it \
              returns the conversation text, read-only, and only if the branch allows it.",
             json!({"branch":branch,"sessionId":session,"limit":limit,"cursor":cursor}),

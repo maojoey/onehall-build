@@ -5785,7 +5785,9 @@
         "note": "La persona de esa máquina acepta la tarea y elige qué miembro la ejecuta.",
         "anyMember": "Que elijan ellos",
         "pickNote": "Elige un miembro para pedirlo por su nombre. La persona de esa máquina sigue aceptando la tarea."
-      }
+      },
+      "pullOnly": "Solo recoge trabajo de la sede",
+      "addressOptional": "Deja vacíos la dirección y el token si la sucursal se conecta con un archivo de conexión y recoge su propio trabajo."
     },
     "artifacts": {
       "title": "Archivos y estado de la tarea",
@@ -5912,7 +5914,9 @@
       "desktopOnly": "Los archivos de conexión solo se pueden guardar desde la aplicación de escritorio de OneHall.",
       "noBranches": "No hay sucursales registradas.",
       "makeFile": "Guardar archivo de conexión…",
-      "fileSaved": "Se guardó el archivo de conexión de {name}. Ábrelo en esa sucursal y luego elimínalo."
+      "fileSaved": "Se guardó el archivo de conexión de {name}. Ábrelo en esa sucursal y luego elimínalo.",
+      "newBranchName": "Nombre de la nueva sucursal",
+      "newBranch": "Añadir y guardar archivo de conexión…"
     }
   },
   "RemoteWorkspace": {

@@ -5785,7 +5785,9 @@
         "note": "A pessoa naquela máquina aceita a tarefa e escolhe qual membro a executa.",
         "anyMember": "Deixar que escolham",
         "pickNote": "Escolha um membro para pedi-lo pelo nome. A pessoa nessa máquina ainda aceita a tarefa."
-      }
+      },
+      "pullOnly": "Só busca trabalho na sede",
+      "addressOptional": "Deixe o endereço e o token vazios se a filial se conectar com um arquivo de conexão e buscar o próprio trabalho."
     },
     "artifacts": {
       "title": "Arquivos e estado da tarefa",
@@ -5912,7 +5914,9 @@
       "desktopOnly": "Arquivos de conexão só podem ser salvos no aplicativo de desktop do OneHall.",
       "noBranches": "Nenhuma filial registrada.",
       "makeFile": "Salvar arquivo de conexão…",
-      "fileSaved": "Arquivo de conexão de {name} salvo. Abra-o nessa filial e depois exclua o arquivo."
+      "fileSaved": "Arquivo de conexão de {name} salvo. Abra-o nessa filial e depois exclua o arquivo.",
+      "newBranchName": "Nome da nova filial",
+      "newBranch": "Adicionar e salvar arquivo de conexão…"
     }
   },
   "RemoteWorkspace": {

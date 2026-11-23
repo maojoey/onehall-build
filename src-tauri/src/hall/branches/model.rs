@@ -18,13 +18,19 @@ pub struct HallBranchSummary {
     pub revision: i64,
     pub status: BranchStatus,
     pub checked_at: Option<String>,
+    /// Registered without an address: it only pulls work from headquarters.
+    #[serde(default)]
+    pub pull_only: bool,
 }
 // Deliberately no Debug or Serialize: this is a write-only credential input.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RegisterBranchInput {
     pub name: String,
+    /// Both empty registers a branch that only pulls work.
+    #[serde(default)]
     pub base_url: String,
+    #[serde(default)]
     pub token: String,
     #[serde(default)]
     pub headers: Vec<RemoteWorkspaceHeader>,
