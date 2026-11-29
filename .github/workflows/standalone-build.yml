@@ -56,7 +56,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { platform: windows-x64, runner: windows-2022, shell: pwsh, test_args: "" }
+          - { platform: windows-x64, runner: windows-2022, shell: pwsh, test_args: "--all-targets" }
           - { platform: macos-x64, runner: macos-15-intel, shell: bash, test_args: "--all-targets" }
           - { platform: macos-arm64, runner: macos-15, shell: bash, test_args: "--all-targets" }
     defaults:
@@ -105,6 +105,7 @@ jobs:
     timeout-minutes: 90
     env:
       DEBIAN_FRONTEND: noninteractive
+      HOME: /root
     steps:
       - name: Packages
         run: |
@@ -116,14 +117,15 @@ jobs:
       - name: Rust toolchain
         run: |
           curl -fsSL https://sh.rustup.rs -o /tmp/rustup.sh
-          sh /tmp/rustup.sh -y --profile minimal --default-toolchain ${{ env.RUST_VERSION }} --component rustdoc --no-modify-path
+          export RUSTUP_INIT_SKIP_PATH_CHECK=yes
+          sh /tmp/rustup.sh -y --profile minimal --default-toolchain ${{ env.RUST_VERSION }} --no-modify-path
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: web-dist
           path: web/dist
       - name: Test
-        run: cargo test --workspace
+        run: cargo test --workspace --all-targets
       - name: Build
         run: cargo build --release -p onehall-server -p onehall-mcp -p onehall-cli
       - name: Highest glibc symbol the binaries need

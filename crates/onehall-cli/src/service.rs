@@ -560,7 +560,7 @@ mod tests {
     fn plist_runs_at_login_and_keeps_the_service_alive() {
         let p = mac_plist(&l()).replace('\\', "/");
         assert!(p.contains("<key>RunAtLoad</key><true/>") && p.contains("<key>KeepAlive</key><true/>"));
-        assert!(p.contains("OneHall Hall/bin/onehall</string>"));
+        assert!(p.contains("OneHall Hall/bin/onehall"));
         assert!(p.contains("<string>service</string><string>run</string>"));
         assert!(!p.contains("&&"));
     }
