@@ -1,0 +1,75 @@
+name: OneHall standalone Windows
+
+# Runs on every push to the `standalone` branch of the public build
+# repository, and nowhere else. No secrets; the token can only read.
+on:
+  push:
+    branches: [standalone]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standalone-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: windows-x64
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        # Git Bash's usr/bin/link.exe would shadow the MSVC linker.
+        shell: pwsh
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: never
+      RUST_VERSION: "1.99.1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install $env:RUST_VERSION --profile minimal --no-self-update
+          rustup default $env:RUST_VERSION
+          rustc --version
+          cargo --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: 11.9.0
+      - name: Web
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Test
+        run: cargo test --workspace
+      - name: Build
+        run: cargo build --release -p onehall-server -p onehall-mcp -p onehall-cli
+      - name: Collect
+        run: |
+          $out = "out"
+          New-Item -ItemType Directory -Path $out, "$out/bin" | Out-Null
+          Copy-Item target/release/onehall-server.exe, target/release/onehall-mcp.exe, target/release/onehall.exe "$out/bin/"
+          Copy-Item -Recurse web/dist "$out/web"
+          Copy-Item SOURCE "$out/SOURCE"
+          # SHA256SUMS: "<hash>  <relative path>", LF line ends, sorted.
+          $root = (Resolve-Path $out).Path
+          $lines = Get-ChildItem -Recurse -File $out | Where-Object { $_.Name -ne "SHA256SUMS" } | Sort-Object FullName | ForEach-Object {
+            $rel = $_.FullName.Substring($root.Length + 1).Replace("\", "/")
+            "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $rel"
+          }
+          [System.IO.File]::WriteAllText("$root/SHA256SUMS", (($lines -join "`n") + "`n"))
+          Get-Content "$root/SHA256SUMS"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: onehall-standalone-windows-x64
+          path: out
+          if-no-files-found: error
+          retention-days: 1

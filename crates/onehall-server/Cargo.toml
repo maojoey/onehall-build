@@ -1,0 +1,39 @@
+[package]
+name = "onehall-server"
+description = "OneHall server (P3-P5): HTTP API, WebSocket, gateway, relay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "onehall-server"
+path = "src/main.rs"
+
+[dependencies]
+onehall-core.workspace = true
+onehall-store.workspace = true
+onehall-exec.workspace = true
+axum.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+async-trait.workspace = true
+futures-util.workspace = true
+http.workspace = true
+tokio-tungstenite = "0.26"
+sea-orm.workspace = true
+url.workspace = true
+reqwest.workspace = true
+base64.workspace = true
+urlencoding.workspace = true
+tower = { version = "0.5", features = ["util"] }
+hmac.workspace = true
+sha2.workspace = true
+tokio-util.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

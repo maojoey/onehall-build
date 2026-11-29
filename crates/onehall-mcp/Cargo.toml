@@ -1,0 +1,12 @@
+[package]
+name = "onehall-mcp"
+description = "OneHall stdio MCP server (P4): team, peer and dispatch tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+tokio.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true

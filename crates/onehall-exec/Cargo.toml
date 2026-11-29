@@ -1,0 +1,31 @@
+[package]
+name = "onehall-exec"
+description = "OneHall execution layer (P3): managed adapters, ACP client, process isolation, permission tiers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+onehall-core.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+sha2.workspace = true
+sea-orm.workspace = true
+tokio-util.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_System_Diagnostics_ToolHelp", "Win32_Security"] }
+
+[dev-dependencies]
+axum-test.workspace = true
+onehall-store.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util", "time"] }

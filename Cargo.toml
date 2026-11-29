@@ -1,0 +1,64 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/onehall-core",
+    "crates/onehall-store",
+    "crates/onehall-exec",
+    "crates/onehall-server",
+    "crates/onehall-mcp",
+    "crates/onehall-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+publish = false
+
+# Versions copied from feat/hall `src-tauri/Cargo.toml` (62e8bdb4c) so code
+# moved from there builds unchanged. Cargo.lock started as that branch's lock.
+[workspace.dependencies]
+onehall-core = { path = "crates/onehall-core" }
+onehall-store = { path = "crates/onehall-store" }
+onehall-exec = { path = "crates/onehall-exec" }
+
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+# Codeg 0.40.x built with `preserve_order` (pulled in by its dependencies);
+# stored snapshot bytes and digests rely on key order surviving `Value`.
+serde_json = { version = "1", features = ["preserve_order"] }
+chrono = { version = "0.4", features = ["serde"] }
+thiserror = "2"
+dirs = "6"
+globset = "0.4"
+agent-client-protocol = { version = "3.4.0", features = ["unstable_session_fork"] }
+tokio = { version = "1", features = ["process", "io-util", "io-std", "sync", "macros", "rt", "net", "rt-multi-thread"] }
+uuid = { version = "1", features = ["v4"] }
+futures = "0.3"
+futures-util = "0.3"
+tokio-util = { version = "0.7", features = ["io", "rt", "compat"] }
+reqwest = { version = "0.12", features = ["stream", "json", "multipart", "gzip", "brotli"] }
+regex = "1"
+urlencoding = "2"
+url = "2"
+sea-orm = { version = "1.1", features = ["sqlx-sqlite", "runtime-tokio-rustls", "macros"] }
+sea-orm-migration = { version = "1.1", features = ["sqlx-sqlite", "runtime-tokio-rustls"] }
+base64 = "0.22"
+axum = { version = "0.8", features = ["ws", "multipart"] }
+http = "1"
+rand = "0.8"
+sha2 = "0.10"
+hmac = "0.12"
+tempfile = "3"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std"] }
+libc = "0.2"
+serde_yaml = "0.9"
+axum-test = { version = "17", features = ["ws"] }
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.dev.package."*"]
+debug = false

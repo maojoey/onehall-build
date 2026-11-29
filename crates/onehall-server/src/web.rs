@@ -1,0 +1,489 @@
+//! What a browser sees: one address, one login. `/_hall/*` is OneHall's own
+//! web app and API (the rest of the path space belongs to the Codeg of the
+//! branch the browser is "inside"), and a middleware sends everything else to
+//! that branch's Codeg through the relay.
+//!
+//! Which branch is decided by a [`Selector`]: today a cookie, so the same path
+//! reaches the branch's Codeg unchanged. Hosts of the form `<branch>.<domain>`
+//! are the other selector; it needs wildcard DNS and a wildcard certificate,
+//! so it is only switched on with `--branch-domain`.
+use crate::{
+    gateway::{request_headers, Gateway, Headers, Reply, LOCAL},
+    hub::Hub,
+    session::{cookie_value, set_cookie, LoginError, Sessions, BRANCH_COOKIE, SESSION_COOKIE, SESSION_MAX_AGE},
+};
+use axum::{
+    body::Body,
+    extract::{ws::Message, FromRequestParts, Path, Request, State, WebSocketUpgrade},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
+    middleware::Next,
+    response::{IntoResponse, Redirect, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use futures_util::{SinkExt, StreamExt};
+use onehall_core::cross::store;
+use sea_orm::DatabaseConnection;
+use serde_json::{json, Value};
+use std::{path::PathBuf, sync::Arc};
+
+pub const PREFIX: &str = "/_hall";
+const MAX_BODY: usize = 32 * 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Selector {
+    /// The `onehall_branch` cookie names the branch.
+    Cookie,
+    /// `<branch>.<base>` in the `Host` header (wildcard DNS and certificate).
+    Subdomain { base: String },
+}
+
+impl Selector {
+    pub fn branch(&self, headers: &HeaderMap) -> Option<String> {
+        match self {
+            Self::Cookie => {
+                let raw = cookie_value(headers, BRANCH_COOKIE)?;
+                urlencoding::decode(&raw).ok().map(|s| s.into_owned()).filter(|s| !s.is_empty())
+            }
+            Self::Subdomain { base } => {
+                let host = headers.get(header::HOST)?.to_str().ok()?.split(':').next()?.to_ascii_lowercase();
+                let name = host.strip_suffix(&format!(".{}", base.to_ascii_lowercase()))?;
+                (!name.is_empty() && !name.contains('.')).then(|| name.to_owned())
+            }
+        }
+    }
+    /// The cookie domain a login needs so sibling hosts share it.
+    fn cookie_domain(&self) -> Option<String> {
+        match self {
+            Self::Cookie => None,
+            Self::Subdomain { base } => Some(format!(".{base}")),
+        }
+    }
+}
+
+pub struct WebState {
+    pub sessions: Sessions,
+    pub token: String,
+    pub gateway: Arc<Gateway>,
+    pub hub: Arc<Hub>,
+    pub db: DatabaseConnection,
+    pub selector: Selector,
+    pub web_dir: Option<PathBuf>,
+}
+
+fn secure(h: &HeaderMap) -> bool {
+    h.get("x-forwarded-proto").and_then(|v| v.to_str().ok()).is_some_and(|v| v.eq_ignore_ascii_case("https"))
+}
+
+impl WebState {
+    pub fn signed_in(&self, h: &HeaderMap) -> bool {
+        cookie_value(h, SESSION_COOKIE).is_some_and(|id| self.sessions.valid(&id))
+    }
+}
+
+/// A browser page of another site must not act with this cookie: when the
+/// request names an origin, it must be the host it was sent to.
+pub fn same_origin(h: &HeaderMap) -> bool {
+    let Some(origin) = h.get(header::ORIGIN).and_then(|v| v.to_str().ok()) else {
+        return true;
+    };
+    let host = h
+        .get("x-forwarded-host")
+        .or_else(|| h.get(header::HOST))
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    origin.split_once("://").is_some_and(|(_, o)| o.eq_ignore_ascii_case(host))
+}
+
+fn json_reply(status: StatusCode, v: Value) -> Response {
+    (status, [(header::CACHE_CONTROL, "no-store")], Json(v)).into_response()
+}
+fn no(status: StatusCode, msg: &str) -> Response {
+    json_reply(status, json!({ "error": msg }))
+}
+fn with_cookies(mut r: Response, cookies: &[String]) -> Response {
+    for c in cookies {
+        if let Ok(v) = HeaderValue::from_str(c) {
+            r.headers_mut().append(header::SET_COOKIE, v);
+        }
+    }
+    r
+}
+
+fn reply_to_response(r: Reply, no_store: bool) -> Response {
+    let mut res = Response::new(Body::from(r.body));
+    *res.status_mut() = StatusCode::from_u16(r.status).unwrap_or(StatusCode::BAD_GATEWAY);
+    for (k, v) in r.headers {
+        if let (Ok(k), Ok(v)) = (header::HeaderName::from_bytes(k.as_bytes()), HeaderValue::from_str(&v)) {
+            res.headers_mut().insert(k, v);
+        }
+    }
+    if no_store {
+        res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    res
+}
+
+pub fn routes(st: Arc<WebState>) -> Router {
+    let guarded = Router::new()
+        .route("/_hall/auth/me", get(me))
+        .route("/_hall/gateway/branches", get(branches))
+        .route("/_hall/gateway/open", post(open))
+        .route("/_hall/gateway/leave", post(leave))
+        .route("/_hall/api/{*rest}", post(own_api))
+        .route("/_hall/cross/{*rest}", post(own_cross))
+        .route("/_hall/b/{branch}/api/{*rest}", post(branch_api))
+        .route("/_hall/b/{branch}/cross/{*rest}", post(branch_cross))
+        .route("/_hall/files/{*rest}", axum::routing::any(own_files))
+        .route("/_hall/b/{branch}/files/{*rest}", axum::routing::any(branch_files))
+        .route_layer(axum::middleware::from_fn_with_state(st.clone(), require_session));
+    Router::new()
+        .route("/_hall/auth/login", post(login))
+        .route("/_hall/auth/logout", post(logout))
+        .merge(guarded)
+        .route("/_hall", get(|| async { Redirect::permanent("/_hall/") }))
+        .route("/_hall/", get(spa_index))
+        .route("/_hall/{*path}", get(spa_file))
+        .route("/", get(|| async { Redirect::temporary("/_hall/") }))
+        .with_state(st)
+}
+
+async fn require_session(State(st): State<Arc<WebState>>, req: Request, next: Next) -> Response {
+    if !st.signed_in(req.headers()) {
+        return no(StatusCode::UNAUTHORIZED, "请先登录");
+    }
+    // Reads are safe from other sites; anything that changes state is not.
+    if req.method() != Method::GET && req.method() != Method::HEAD && !same_origin(req.headers()) {
+        return no(StatusCode::FORBIDDEN, "跨站请求被拒绝");
+    }
+    next.run(req).await
+}
+
+// ------------------------------------------------------------------- login
+
+async fn login(State(st): State<Arc<WebState>>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
+    if !same_origin(&headers) {
+        return no(StatusCode::FORBIDDEN, "跨站请求被拒绝");
+    }
+    let given = serde_json::from_slice::<Value>(&body).ok().and_then(|v| v["password"].as_str().map(str::to_owned)).unwrap_or_default();
+    match st.sessions.login(&given, &st.token) {
+        Ok(id) => with_cookies(
+            json_reply(StatusCode::OK, json!({ "ok": true })),
+            &[set_cookie(SESSION_COOKIE, &id, SESSION_MAX_AGE, secure(&headers), st.selector.cookie_domain().as_deref())],
+        ),
+        Err(LoginError::Wrong) => no(StatusCode::UNAUTHORIZED, "口令不对"),
+        Err(LoginError::Throttled) => no(StatusCode::TOO_MANY_REQUESTS, "试得太频繁，请一分钟后再试"),
+    }
+}
+
+async fn logout(State(st): State<Arc<WebState>>, headers: HeaderMap) -> Response {
+    if !same_origin(&headers) {
+        return no(StatusCode::FORBIDDEN, "跨站请求被拒绝");
+    }
+    if let Some(id) = cookie_value(&headers, SESSION_COOKIE) {
+        st.sessions.logout(&id);
+    }
+    let d = st.selector.cookie_domain();
+    with_cookies(
+        json_reply(StatusCode::OK, json!({ "ok": true })),
+        &[set_cookie(SESSION_COOKIE, "", 0, secure(&headers), d.as_deref()), set_cookie(BRANCH_COOKIE, "", 0, secure(&headers), d.as_deref())],
+    )
+}
+
+async fn me(State(st): State<Arc<WebState>>, headers: HeaderMap) -> Response {
+    let me = store::identity(&st.db).await.ok().flatten();
+    json_reply(
+        StatusCode::OK,
+        json!({
+            "ok": true,
+            "hall": me.as_ref().map(|m| json!({ "name": m.name, "role": m.role })),
+            "branch": st.selector.branch(&headers),
+        }),
+    )
+}
+
+// ---------------------------------------------------------------- branches
+
+async fn branches(State(st): State<Arc<WebState>>) -> Response {
+    let online = st.hub.connected();
+    let me = store::identity(&st.db).await.ok().flatten();
+    let peers = store::list_peers(&st.db).await.unwrap_or_default();
+    json_reply(
+        StatusCode::OK,
+        json!({
+            "self": me.as_ref().map(|m| json!({ "name": m.name, "role": m.role })),
+            // This hall's own Codeg can be entered too (`--codeg-url`).
+            "localCodeg": st.gateway.has_codeg(),
+            "branches": peers.iter().map(|p| json!({
+                "hallId": p.hall_id, "name": p.name, "enabled": p.enabled,
+                "online": online.contains(&p.name),
+            })).collect::<Vec<_>>(),
+        }),
+    )
+}
+
+async fn registered(st: &WebState, name: &str) -> bool {
+    store::list_peers(&st.db).await.map(|p| p.iter().any(|p| p.enabled && p.name == name)).unwrap_or(false)
+}
+
+/// Enter a branch's Codeg: checked once, then the cookie decides.
+async fn open(State(st): State<Arc<WebState>>, headers: HeaderMap, Json(v): Json<Value>) -> Response {
+    let branch = v["branch"].as_str().unwrap_or("").to_owned();
+    let local = branch == LOCAL;
+    if local && !st.gateway.has_codeg() {
+        return no(StatusCode::BAD_GATEWAY, "这个堂没有配置 Codeg");
+    }
+    if !local && !registered(&st, &branch).await {
+        return no(StatusCode::NOT_FOUND, "没有这个分堂");
+    }
+    let probe = codeg_http(&st, &branch, "GET", "/", Headers::new(), &[]).await;
+    if probe.status >= 500 {
+        return no(StatusCode::BAD_GATEWAY, &String::from_utf8_lossy(&probe.body));
+    }
+    let c = set_cookie(BRANCH_COOKIE, &urlencoding::encode(&branch), SESSION_MAX_AGE, secure(&headers), st.selector.cookie_domain().as_deref());
+    with_cookies(json_reply(StatusCode::OK, json!({ "ok": true, "url": "/" })), &[c])
+}
+
+async fn leave(State(st): State<Arc<WebState>>, headers: HeaderMap) -> Response {
+    with_cookies(
+        json_reply(StatusCode::OK, json!({ "ok": true, "url": "/_hall/" })),
+        &[set_cookie(BRANCH_COOKIE, "", 0, secure(&headers), st.selector.cookie_domain().as_deref())],
+    )
+}
+
+// ----------------------------------------------------- the OneHall API calls
+
+fn with_query(base: &str, rest: &str, uri: &axum::http::Uri) -> String {
+    match uri.query() {
+        Some(q) => format!("{base}{rest}?{q}"),
+        None => format!("{base}{rest}"),
+    }
+}
+
+async fn own(st: &WebState, base: &str, rest: &str, uri: &axum::http::Uri, headers: &HeaderMap, body: axum::body::Bytes) -> Response {
+    let r = st.gateway.serve_local("POST", &with_query(base, rest, uri), &request_headers(headers), body.to_vec()).await;
+    reply_to_response(r, true)
+}
+async fn own_api(State(st): State<Arc<WebState>>, Path(rest): Path<String>, uri: axum::http::Uri, headers: HeaderMap, body: axum::body::Bytes) -> Response {
+    own(&st, "/api/", &rest, &uri, &headers, body).await
+}
+async fn own_cross(State(st): State<Arc<WebState>>, Path(rest): Path<String>, uri: axum::http::Uri, headers: HeaderMap, body: axum::body::Bytes) -> Response {
+    own(&st, "/cross/", &rest, &uri, &headers, body).await
+}
+async fn via(st: &WebState, branch: &str, base: &str, rest: &str, uri: &axum::http::Uri, headers: &HeaderMap, body: axum::body::Bytes) -> Response {
+    if !registered(st, branch).await {
+        return no(StatusCode::NOT_FOUND, "没有这个分堂");
+    }
+    let r = st.gateway.http_to_branch(branch, "hall", "POST", &with_query(base, rest, uri), request_headers(headers), &body).await;
+    reply_to_response(r, true)
+}
+async fn branch_api(State(st): State<Arc<WebState>>, Path((branch, rest)): Path<(String, String)>, uri: axum::http::Uri, headers: HeaderMap, body: axum::body::Bytes) -> Response {
+    via(&st, &branch, "/api/", &rest, &uri, &headers, body).await
+}
+async fn branch_cross(State(st): State<Arc<WebState>>, Path((branch, rest)): Path<(String, String)>, uri: axum::http::Uri, headers: HeaderMap, body: axum::body::Bytes) -> Response {
+    via(&st, &branch, "/cross/", &rest, &uri, &headers, body).await
+}
+
+/// Every header of a request, for the streaming path to pick from.
+fn all_headers(h: &HeaderMap) -> Headers {
+    h.iter().filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned()))).collect()
+}
+/// Files: bodies stream both ways, never held whole.
+async fn own_files(State(st): State<Arc<WebState>>, Path(rest): Path<String>, method: Method, uri: axum::http::Uri, headers: HeaderMap, body: Body) -> Response {
+    st.gateway.local_stream(method.as_str(), &with_query("/files/", &rest, &uri), &all_headers(&headers), body).await
+}
+async fn branch_files(State(st): State<Arc<WebState>>, Path((branch, rest)): Path<(String, String)>, method: Method, uri: axum::http::Uri, headers: HeaderMap, body: Body) -> Response {
+    if !registered(&st, &branch).await {
+        return no(StatusCode::NOT_FOUND, "没有这个分堂");
+    }
+    let path = with_query("/files/", &rest, &uri);
+    if !matches!(method.as_str(), "GET" | "HEAD" | "PUT" | "POST" | "DELETE") || path.contains("..") {
+        return no(StatusCode::FORBIDDEN, "not allowed");
+    }
+    st.gateway.stream_to_branch(&branch, method.as_str(), &path, all_headers(&headers), body).await
+}
+
+// -------------------------------------------------------- the Codeg of a branch
+
+fn reserved(path: &str) -> bool {
+    path == PREFIX || path.starts_with("/_hall/") || path == "/relay/ws" || path.starts_with("/mcp-api/")
+}
+
+/// One request to the chosen Codeg: this hall's own, or a branch's through its link.
+async fn codeg_http(st: &WebState, branch: &str, method: &str, path: &str, headers: Headers, body: &[u8]) -> Reply {
+    if branch == LOCAL {
+        st.gateway.serve_codeg(method, path, &headers, body.to_vec()).await
+    } else {
+        st.gateway.http_to_branch(branch, "codeg", method, path, headers, body).await
+    }
+}
+
+/// Everything outside OneHall's own paths belongs to the Codeg of the chosen
+/// branch, when a signed-in browser has chosen one.
+pub async fn codeg_gate(State(st): State<Arc<WebState>>, req: Request, next: Next) -> Response {
+    if reserved(req.uri().path()) {
+        return next.run(req).await;
+    }
+    let Some(branch) = st.selector.branch(req.headers()) else {
+        return next.run(req).await;
+    };
+    if !st.signed_in(req.headers()) {
+        return next.run(req).await;
+    }
+    let method = req.method().clone();
+    if method != Method::GET && method != Method::HEAD && !same_origin(req.headers()) {
+        return no(StatusCode::FORBIDDEN, "跨站请求被拒绝");
+    }
+    let path = req.uri().path_and_query().map(|p| p.as_str().to_owned()).unwrap_or_else(|| "/".into());
+    let wants_ws = req.headers().get(header::UPGRADE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.eq_ignore_ascii_case("websocket"));
+    if wants_ws {
+        // A page of another site may open a socket with this cookie.
+        if !same_origin(req.headers()) {
+            return no(StatusCode::FORBIDDEN, "跨站请求被拒绝");
+        }
+        let offered: Vec<String> = req
+            .headers()
+            .get("sec-websocket-protocol")
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.split(',').map(|p| p.trim().to_owned()).filter(|p| !p.is_empty()).collect())
+            .unwrap_or_default();
+        let (mut parts, _) = req.into_parts();
+        let Ok(ws) = WebSocketUpgrade::from_request_parts(&mut parts, &()).await else {
+            return no(StatusCode::BAD_REQUEST, "bad websocket request");
+        };
+        return ws_proxy(st, branch, path, offered, ws).await;
+    }
+    let headers = request_headers(req.headers());
+    let Ok(body) = axum::body::to_bytes(req.into_body(), MAX_BODY).await else {
+        return no(StatusCode::PAYLOAD_TOO_LARGE, "too large");
+    };
+    let r = codeg_http(&st, &branch, method.as_str(), &path, headers, &body).await;
+    reply_to_response(r, false)
+}
+
+async fn ws_proxy(st: Arc<WebState>, branch: String, path: String, offered: Vec<String>, ws: WebSocketUpgrade) -> Response {
+    // Never forward a token the browser might have offered; the branch adds its own.
+    let offered: Vec<String> = offered.into_iter().filter(|p| !p.starts_with(crate::gateway::CODEG_TOKEN_PROTOCOL)).collect();
+    if branch == LOCAL {
+        return local_ws_proxy(st, path, offered, ws).await;
+    }
+    let (id, mut rx, protocol) = match st.gateway.ws_to_branch(&branch, &path, offered).await {
+        Ok(opened) => opened,
+        Err(reason) => return no(StatusCode::BAD_GATEWAY, &reason),
+    };
+    let ws = if protocol.is_empty() { ws } else { ws.protocols([protocol]) };
+    ws.max_message_size(MAX_BODY).on_upgrade(move |socket| async move {
+        use crate::gateway::WsEvent;
+        let (mut sink, mut stream) = socket.split();
+        loop {
+            tokio::select! {
+                ev = rx.recv() => match ev {
+                    Some(WsEvent::Data { binary: false, data }) => {
+                        if sink.send(Message::Text(String::from_utf8_lossy(&data).into_owned().into())).await.is_err() { break }
+                    }
+                    Some(WsEvent::Data { binary: true, data }) => {
+                        if sink.send(Message::Binary(data.into())).await.is_err() { break }
+                    }
+                    _ => break,
+                },
+                msg = stream.next() => match msg {
+                    Some(Ok(Message::Text(t))) => st.gateway.ws_send(&branch, &id, false, t.as_bytes()).await,
+                    Some(Ok(Message::Binary(b))) => st.gateway.ws_send(&branch, &id, true, &b).await,
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                    Some(Ok(_)) => {}
+                },
+            }
+        }
+        st.gateway.ws_close_to_branch(&branch, &id).await;
+        let _ = sink.close().await;
+    })
+}
+
+/// The socket of this hall's own Codeg: no relay, the same token handling.
+async fn local_ws_proxy(st: Arc<WebState>, path: String, offered: Vec<String>, ws: WebSocketUpgrade) -> Response {
+    use tokio_tungstenite::tungstenite::Message as M;
+    let (upstream, chosen) = match st.gateway.connect_codeg_ws(&path, &offered).await {
+        Ok(opened) => opened,
+        Err(reason) => return no(StatusCode::BAD_GATEWAY, &reason),
+    };
+    let ws = if chosen.is_empty() { ws } else { ws.protocols([chosen]) };
+    ws.max_message_size(MAX_BODY).on_upgrade(move |socket| async move {
+        let (mut sink, mut stream) = socket.split();
+        let (mut up_sink, mut up_stream) = upstream.split();
+        loop {
+            tokio::select! {
+                msg = up_stream.next() => match msg {
+                    Some(Ok(M::Text(t))) => if sink.send(Message::Text(t.as_str().to_owned().into())).await.is_err() { break },
+                    Some(Ok(M::Binary(b))) => if sink.send(Message::Binary(b)).await.is_err() { break },
+                    Some(Ok(M::Close(_))) | None | Some(Err(_)) => break,
+                    Some(Ok(_)) => {}
+                },
+                msg = stream.next() => match msg {
+                    Some(Ok(Message::Text(t))) => if up_sink.send(M::Text(t.as_str().to_owned().into())).await.is_err() { break },
+                    Some(Ok(Message::Binary(b))) => if up_sink.send(M::Binary(b)).await.is_err() { break },
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                    Some(Ok(_)) => {}
+                },
+            }
+        }
+        let _ = up_sink.close().await;
+        let _ = sink.close().await;
+    })
+}
+
+// --------------------------------------------------------------- the web app
+
+fn content_type(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" => "application/json",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "ico" => "image/x-icon",
+        "woff2" => "font/woff2",
+        "map" => "application/json",
+        "txt" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+fn file_reply(dir: &std::path::Path, rel: &str) -> Response {
+    let clean = rel.trim_start_matches('/');
+    if clean.split('/').any(|c| c == ".." || c.contains('\\')) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let mut path = dir.join(clean);
+    let mut served = clean.to_owned();
+    if clean.is_empty() || path.is_dir() {
+        served = "index.html".into();
+        path = dir.join("index.html");
+    }
+    // A path that is not a file and has no extension is a page of the app.
+    if !path.is_file() && !served.contains('.') {
+        served = "index.html".into();
+        path = dir.join("index.html");
+    }
+    match std::fs::read(&path) {
+        Ok(bytes) => {
+            // Built files carry a hash in their name; the page itself does not.
+            let cache = if served.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
+            ([(header::CONTENT_TYPE, content_type(&served)), (header::CACHE_CONTROL, cache)], bytes).into_response()
+        }
+        Err(_) => (StatusCode::NOT_FOUND, "未找到网页文件；先运行 pnpm build（见 web/）").into_response(),
+    }
+}
+
+async fn spa_index(State(st): State<Arc<WebState>>) -> Response {
+    match &st.web_dir {
+        Some(d) => file_reply(d, ""),
+        None => (StatusCode::NOT_FOUND, "网页文件没有配置（--web-dir）").into_response(),
+    }
+}
+async fn spa_file(State(st): State<Arc<WebState>>, Path(path): Path<String>) -> Response {
+    match &st.web_dir {
+        Some(d) => file_reply(d, &path),
+        None => (StatusCode::NOT_FOUND, "网页文件没有配置（--web-dir）").into_response(),
+    }
+}

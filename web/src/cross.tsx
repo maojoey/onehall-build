@@ -1,0 +1,388 @@
+import { useState } from "react"
+import { call, type Hall } from "./api"
+import { Attach } from "./attach"
+import { FileLinks } from "./files"
+import {
+  Act, Card, DecisionBadge, directionLabel, Empty, engineLabel, Err, eventLabel, Field, MODES,
+  Page, Refresh, short, StatusBadge, Table, Time, tierLabel, useLoad, Badge,
+} from "./ui"
+
+type Item = {
+  itemId: string
+  originHall: string
+  originMember: string
+  title: string
+  body: string
+  status: string
+  revision: number
+  tier: string
+  position: number
+}
+
+// What the other halls have sent here, in the order it will run.
+export function Queue({ hall }: { hall: Hall }) {
+  const { data, error, reload } = useLoad(
+    () => call<Item[]>(hall, "cross", "queue", { limit: 100 }),
+    [hall]
+  )
+  const x = (op: string, it: Item, extra = {}) =>
+    call(hall, "cross", op, { itemId: it.itemId, expectedRevision: it.revision, ...extra })
+  return (
+    <Page title="收到的活" desc="别的堂派过来的活，按顺序一个个跑。">
+      <Card
+        flush
+        actions={
+          <div className="row">
+            <Act small label="暂停队列" run={() => call(hall, "cross", "queue_pause")} done={reload} />
+            <Act small label="恢复队列" run={() => call(hall, "cross", "queue_resume")} done={reload} />
+            <Refresh onClick={reload} />
+          </div>
+        }
+      >
+        <Err text={error} />
+        {data?.length === 0 ? (
+          <Empty text="队列是空的。" />
+        ) : (
+          data && (
+            <Table head={["来自", "标题", "权限", "状态", ""]}>
+              {data.map((it, i) => (
+                <tr key={it.itemId}>
+                  <td className="nowrap">
+                    {it.originHall}
+                    <span className="muted"> / </span>
+                    {it.originMember}
+                  </td>
+                  <td className="wrap" title={it.body}>
+                    {short(it.title, 40)}
+                  </td>
+                  <td>
+                    <Badge tone={it.tier === "workspace" ? "info" : "neutral"}>{tierLabel(it.tier)}</Badge>
+                  </td>
+                  <td>
+                    <StatusBadge status={it.status} />
+                  </td>
+                  <td className="actions">
+                    {it.status === "queued" && (
+                      <>
+                        <Act small label="上移" disabled={i === 0} run={() => x("queue_move", it, { toIndex: i - 1 })} done={reload} />
+                        <Act small label="下移" run={() => x("queue_move", it, { toIndex: i + 1 })} done={reload} />
+                        <Act small label="暂停" run={() => x("queue_pause_item", it)} done={reload} />
+                      </>
+                    )}
+                    {it.status === "paused" && (
+                      <Act small label="继续" run={() => x("queue_resume_item", it)} done={reload} />
+                    )}
+                    {["queued", "paused", "running"].includes(it.status) && (
+                      <Act small danger label="取消" run={() => x("queue_cancel", it)} done={reload} />
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          )
+        )}
+      </Card>
+    </Page>
+  )
+}
+
+type Out = {
+  requestId: string
+  targetHall: string
+  targetMember: string | null
+  title: string
+  status: string
+  reason: string
+  result: string
+  files?: string
+  resultFiles?: string
+  filesPending?: number
+  resultPending?: number
+}
+type HallInfo = { name: string; online?: boolean; self?: boolean; unreachable?: string }
+type PeerMember = { name: string; role?: string; engine?: string; isHead?: boolean }
+
+const CUSTOM = "\u0000custom"
+
+// Send work to another hall, and follow what was sent.
+export function Dispatch({ hall }: { hall: Hall }) {
+  const out = useLoad(() => call<Out[]>(hall, "cross", "outbox", { limit: 50 }), [hall])
+  const halls = useLoad(() => call<HallInfo[]>(hall, "cross", "halls"), [hall])
+  const [f, setF] = useState({
+    targetHall: "",
+    targetMember: "",
+    mode: "queue",
+    title: "",
+    body: "",
+  })
+  const [custom, setCustom] = useState(false)
+  const [files, setFiles] = useState<{ ids: string[]; busy: boolean }>({ ids: [], busy: false })
+  const [round, setRound] = useState(0)
+  // The target's members: a failure just falls back to typing the name.
+  const members = useLoad(
+    () =>
+      f.targetHall
+        ? call<PeerMember[]>(hall, "cross", "members", { hall: f.targetHall }).then(
+            (m) => (Array.isArray(m) ? m : []),
+            () => [] as PeerMember[]
+          )
+        : Promise.resolve([] as PeerMember[]),
+    [hall, f.targetHall]
+  )
+  const list = members.data ?? []
+  const pick = list.length > 0 && !custom
+  return (
+    <Page title="派活" desc="把活派给别的堂，并跟踪结果。">
+      <Card title="派给别的堂">
+        <Err text={halls.error} />
+        <div className="form">
+          <Field label="对方的堂">
+            <select
+              value={f.targetHall}
+              onChange={(e) => {
+                setCustom(false)
+                setF({ ...f, targetHall: e.target.value, targetMember: "" })
+              }}
+            >
+              <option value="">选择堂</option>
+              {(halls.data ?? [])
+                .filter((h) => h.name)
+                .map((h) => (
+                  <option key={h.name} value={h.name}>
+                    {h.name}
+                  </option>
+                ))}
+            </select>
+          </Field>
+          <Field label="对方成员">
+            {pick ? (
+              <select
+                value={f.targetMember}
+                onChange={(e) => {
+                  if (e.target.value === CUSTOM) {
+                    setCustom(true)
+                    setF({ ...f, targetMember: "" })
+                  } else setF({ ...f, targetMember: e.target.value })
+                }}
+              >
+                <option value="">选择成员</option>
+                {list.map((m) => (
+                  <option key={m.name} value={m.name}>
+                    {m.name}
+                    {m.isHead || m.role === "head" ? "（堂主）" : ""}
+                    {m.engine ? ` · ${engineLabel(m.engine)}` : ""}
+                  </option>
+                ))}
+                <option value={CUSTOM}>手动输入…</option>
+              </select>
+            ) : (
+              <input
+                placeholder={f.targetHall ? "成员名字" : "先选择堂"}
+                value={f.targetMember}
+                onChange={(e) => setF({ ...f, targetMember: e.target.value })}
+              />
+            )}
+          </Field>
+          <Field label="方式">
+            <select value={f.mode} onChange={(e) => setF({ ...f, mode: e.target.value })}>
+              {Object.entries(MODES).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="标题" full>
+            <input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
+          </Field>
+          <Field label="内容" full>
+            <textarea rows={5} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} />
+          </Field>
+          <div className="full">
+            <Attach hall={hall} reset={round} onChange={(ids, busy) => setFiles({ ids, busy })} />
+          </div>
+        </div>
+        <div className="form-actions">
+          <Act
+            primary
+            label="派出"
+            disabled={!f.targetHall || !f.targetMember || !f.title || files.busy}
+            run={() => call(hall, "cross", "dispatch", { ...f, uploads: files.ids })}
+            done={() => {
+              setF({ ...f, title: "", body: "" })
+              setRound((n) => n + 1)
+              out.reload()
+            }}
+          />
+          {files.busy && <span className="sub">文件还在上传，传完才能派出。</span>}
+        </div>
+      </Card>
+      <Card title="已派出" flush actions={<Refresh onClick={out.reload} />}>
+        <Err text={out.error} />
+        {out.data?.length === 0 ? (
+          <Empty text="还没派出过活。" />
+        ) : (
+          out.data && (
+            <Table head={["去向", "标题", "状态", "说明", ""]}>
+              {out.data.map((o) => (
+                <tr key={o.requestId}>
+                  <td className="nowrap">
+                    {o.targetHall}
+                    <span className="muted"> / </span>
+                    {o.targetMember}
+                  </td>
+                  <td className="wrap">{short(o.title, 40)}</td>
+                  <td>
+                    <StatusBadge status={o.status} />
+                  </td>
+                  <td className="sub wrap" title={o.result}>
+                    {short(o.reason || o.result, 50)}
+                    {(o.filesPending ?? 0) > 0 && <div>附件还在传（{o.filesPending}）</div>}
+                    {(o.resultPending ?? 0) > 0 && <div>结果文件还在收（{o.resultPending}）</div>}
+                    <FileLinks hall={hall} json={o.resultFiles} label="结果文件" />
+                  </td>
+                  <td className="actions">
+                    {["sending", "queued", "running"].includes(o.status) && (
+                      <Act small danger label="叫停" run={() => call(hall, "cross", "cancel_sent", { requestId: o.requestId })} done={out.reload} />
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          )
+        )}
+      </Card>
+    </Page>
+  )
+}
+
+type Grant = {
+  grantId: string
+  originHall: string
+  originMember: string
+  tier: string
+  revision: number
+  revokedAt: string | null
+}
+
+export function Grants({ hall }: { hall: Hall }) {
+  const { data, error, reload } = useLoad(() => call<Grant[]>(hall, "cross", "grants"), [hall])
+  const [f, setF] = useState({ originHall: "", originMember: "", tier: "all" })
+  const live = (data ?? []).filter((g) => !g.revokedAt)
+  return (
+    <Page title="授权" desc="决定谁可以把活派到这个堂来。">
+      <Card title="谁可以派活过来" flush>
+        <div className="card-body" style={{ paddingTop: 0 }}>
+          <p className="sub">
+            “全部”表示对方的活可以不经确认改文件、执行命令；“工作区”只允许在成员目录内写（仅 Codex）。
+          </p>
+        </div>
+        <Err text={error} />
+        {data && live.length === 0 ? (
+          <Empty text="还没有授权，别的堂派不了活过来。" />
+        ) : (
+          data && (
+            <Table head={["堂", "成员", "权限", ""]}>
+              {live.map((g) => (
+                <tr key={g.grantId}>
+                  <td>{g.originHall}</td>
+                  <td>{g.originMember === "*" ? <span className="muted">所有成员</span> : g.originMember}</td>
+                  <td>
+                    <Badge tone={g.tier === "workspace" ? "info" : "warn"}>{tierLabel(g.tier)}</Badge>
+                  </td>
+                  <td className="actions">
+                    <Act
+                      small
+                      danger
+                      label="收回"
+                      run={() => call(hall, "cross", "revoke", { grantId: g.grantId, expectedRevision: g.revision })}
+                      done={reload}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          )
+        )}
+      </Card>
+      <Card title="新增授权">
+        <div className="form">
+          <Field label="堂的名字">
+            <input placeholder="堂的名字" value={f.originHall} onChange={(e) => setF({ ...f, originHall: e.target.value })} />
+          </Field>
+          <Field label="成员" hint="留空表示该堂所有成员">
+            <input placeholder="成员（* 表示该堂所有成员）" value={f.originMember} onChange={(e) => setF({ ...f, originMember: e.target.value })} />
+          </Field>
+          <Field label="权限">
+            <select value={f.tier} onChange={(e) => setF({ ...f, tier: e.target.value })}>
+              <option value="all">全部</option>
+              <option value="workspace">工作区（仅 Codex）</option>
+            </select>
+          </Field>
+        </div>
+        <div className="form-actions">
+          <Act
+            primary
+            label="授权"
+            disabled={!f.originHall}
+            run={() => call(hall, "cross", "grant", { ...f, originMember: f.originMember || "*" })}
+            done={() => {
+              setF({ ...f, originHall: "", originMember: "" })
+              reload()
+            }}
+          />
+        </div>
+      </Card>
+    </Page>
+  )
+}
+
+type Audit = {
+  auditId: number
+  at: string
+  direction: string
+  event: string
+  originHall: string
+  originMember: string
+  targetHall: string
+  targetMember: string
+  decision: string
+  reason: string
+}
+
+const who = (h: string, m: string) => (h || m ? [h, m].filter(Boolean).join(" / ") : "—")
+
+export function AuditLog({ hall }: { hall: Hall }) {
+  const { data, error, reload } = useLoad(() => call<Audit[]>(hall, "cross", "audit", { limit: 200 }), [hall])
+  return (
+    <Page title="审计" desc="跨堂的每一次决定，通过的和被拒的都记在这里。">
+      <Card flush actions={<Refresh onClick={reload} />}>
+        <Err text={error} />
+        {data?.length === 0 ? (
+          <Empty text="还没有记录。" />
+        ) : (
+          data && (
+            <Table head={["时间", "方向", "事件", "从", "到", "结论"]}>
+              {data.map((a) => (
+                <tr key={a.auditId}>
+                  <td>
+                    <Time at={a.at} />
+                  </td>
+                  <td>
+                    <Badge tone="neutral">{directionLabel(a.direction)}</Badge>
+                  </td>
+                  <td className="nowrap">{eventLabel(a.event)}</td>
+                  <td className="nowrap">{who(a.originHall, a.originMember)}</td>
+                  <td className="nowrap">{who(a.targetHall, a.targetMember)}</td>
+                  <td>
+                    <DecisionBadge decision={a.decision} reason={a.reason} />
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          )
+        )}
+      </Card>
+    </Page>
+  )
+}
