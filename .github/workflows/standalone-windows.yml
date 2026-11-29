@@ -32,7 +32,7 @@ jobs:
           persist-credentials: false
       - name: Rust toolchain
         run: |
-          rustup toolchain install $env:RUST_VERSION --profile minimal --no-self-update
+          rustup toolchain install $env:RUST_VERSION --profile minimal --component rustdoc --no-self-update
           rustup default $env:RUST_VERSION
           rustc --version
           cargo --version
