@@ -25,7 +25,7 @@ pub(crate) fn member_dir(root: &Path, name: &str) -> PathBuf {
     std::fs::create_dir(&path).unwrap();
     // macOS's /var and /tmp can themselves be symlinks: supply their real
     // paths, exactly as a directory preview must do before registration.
-    path.canonicalize().unwrap()
+    crate::fsutil::plain_path(path.canonicalize().unwrap())
 }
 
 pub(crate) fn draft(path: &Path) -> Value {
