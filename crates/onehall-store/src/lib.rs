@@ -63,6 +63,9 @@ impl Database {
         apply_pragmas(&migrate_conn).await?;
         migrate(&migrate_conn).await?;
         migrate_conn.close().await?;
+        // The database holds credential hashes and task text: the owner only.
+        // SQLite gives -wal and -shm the mode of this file.
+        restrict_to_owner(path);
 
         let mut opts = ConnectOptions::new(url);
         opts.max_connections(5)
@@ -84,6 +87,17 @@ impl Database {
         migrate(&conn).await?;
         Ok(Self { conn })
     }
+}
+
+/// `0600` on a unix database file (a no-op elsewhere or when it is missing).
+fn restrict_to_owner(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    #[cfg(not(unix))]
+    let _ = path;
 }
 
 /// Apply every pending migration.
@@ -144,6 +158,25 @@ mod tests {
         let mode: String = row.try_get_by_index(0).unwrap();
         assert_eq!(mode, "wal");
         assert!(dir.path().join(DATABASE_FILE).exists());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_new_database_and_its_wal_are_private_to_the_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(dir.path()).await.unwrap();
+        // Write something so the -wal and -shm files exist.
+        execute(&db.conn, "CREATE TABLE t(x)").await.unwrap();
+        execute(&db.conn, "INSERT INTO t VALUES(1)").await.unwrap();
+        for name in ["onehall.db", "onehall.db-wal", "onehall.db-shm"] {
+            let path = dir.path().join(name);
+            if path.exists() {
+                let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode, 0o600, "{name}");
+            }
+        }
+        assert!(dir.path().join("onehall.db-wal").exists());
     }
 
     #[test]

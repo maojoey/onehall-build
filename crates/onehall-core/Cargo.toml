@@ -31,6 +31,13 @@ reqwest.workspace = true
 hmac.workspace = true
 url.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+tempfile.workspace = true
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_Threading"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+junction = "1"
+
 [dev-dependencies]
 futures.workspace = true
 axum-test.workspace = true
