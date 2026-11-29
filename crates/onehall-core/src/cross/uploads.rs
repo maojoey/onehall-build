@@ -90,7 +90,7 @@ impl Uploads {
     fn view(&self, u: Upload) -> UploadView {
         let offset = match u.status.as_str() {
             "complete" => u.size.max(0) as u64,
-            "open" => std::fs::metadata(self.part(&u.upload_id)).map(|m| m.len()).unwrap_or(0),
+            "open" => crate::fsutil::file_len(&self.part(&u.upload_id)).unwrap_or(0),
             _ => 0,
         };
         UploadView { upload: u, offset }
@@ -180,7 +180,7 @@ impl Uploads {
             _ => return Err(ChunkError::Closed),
         }
         let part = self.part(id);
-        let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+        let have = crate::fsutil::file_len(&part).unwrap_or(0);
         if have != u.size.max(0) as u64 {
             return Err(ChunkError::Offset(have));
         }

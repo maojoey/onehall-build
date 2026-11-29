@@ -239,7 +239,7 @@ impl Xfers {
         self.data_dir.join("xfer-part").join(format!("{}-{}.part", component(&x.peer), component(&x.xfer_id)))
     }
     fn part_len(&self, x: &Xfer) -> u64 {
-        std::fs::metadata(self.part_path(x)).map(|m| m.len()).unwrap_or(0)
+        crate::fsutil::file_len(&self.part_path(x)).unwrap_or(0)
     }
     fn lock_for(&self, x: &Xfer) -> Arc<Mutex<()>> {
         self.locks.lock().unwrap().entry(key(x)).or_default().clone()
@@ -666,7 +666,7 @@ impl Xfers {
         let lock = self.lock_for(&x);
         let _guard = lock.lock().await;
         let part = self.part_path(&x);
-        let cur = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+        let cur = crate::fsutil::file_len(&part).unwrap_or(0);
         if offset > cur {
             // A gap: something was lost. Ask again, but not once per chunk.
             let again = {

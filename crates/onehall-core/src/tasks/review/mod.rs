@@ -136,10 +136,11 @@ async fn build<C: ConnectionTrait>(
         || m.cwd != p.cwd
         || !crate::engine::supported(&m.engine)
         || m.assistant_uid != p.assistant_uid
-        || tokio::fs::canonicalize(&p.cwd)
-            .await
-            .map_err(|_| denied())?
-            .to_str()
+        || crate::fsutil::plain_path(
+            tokio::fs::canonicalize(&p.cwd)
+                .await
+                .map_err(|_| denied())?,
+        ).to_str()
             != Some(p.cwd.as_str())
     {
         return Err(denied());

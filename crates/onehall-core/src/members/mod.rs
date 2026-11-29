@@ -142,9 +142,11 @@ async fn member_directory(raw: &str) -> Result<String, MemberError> {
             return Err(invalid("Member directory must be a directory"));
         }
     }
-    let canonical = tokio::fs::canonicalize(path)
-        .await
-        .map_err(|_| invalid("Cannot resolve member directory"))?;
+    let canonical = crate::fsutil::plain_path(
+        tokio::fs::canonicalize(path)
+            .await
+            .map_err(|_| invalid("Cannot resolve member directory"))?,
+    );
     // `/.' also names the root but has a lexical parent. Check the resolved
     // path as well so aliases cannot bypass the non-root rule.
     if canonical.parent().is_none() {

@@ -2,6 +2,30 @@
 //! Small file helpers.
 use std::path::Path;
 
+/// `canonicalize` on Windows returns the `\\?\C:\dir` form. Agents and many tools
+/// choke on that form, so drop the prefix when a plain drive path means the
+/// same thing. Other platforms return the path unchanged.
+pub fn plain_path(path: std::path::PathBuf) -> std::path::PathBuf {
+    #[cfg(windows)]
+    {
+        let text = path.to_string_lossy();
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            let b = rest.as_bytes();
+            if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\' {
+                return std::path::PathBuf::from(rest);
+            }
+        }
+    }
+    path
+}
+
+/// Length of a file, read from an open handle. On Windows a directory-entry
+/// length (`fs::metadata` by path) can lag behind a file that is still being
+/// written, which would make a resumed transfer start at the wrong offset.
+pub fn file_len(path: &Path) -> Option<u64> {
+    std::fs::File::open(path).ok()?.metadata().ok().map(|m| m.len())
+}
+
 /// Opens a file for reading without following a final symlink.
 #[cfg(unix)]
 pub fn open_no_follow(path: &Path) -> std::io::Result<std::fs::File> {
