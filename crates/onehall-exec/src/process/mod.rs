@@ -9,7 +9,7 @@
 //! platform}.rs`. The Linux cgroup and the native probe were not carried over
 //! (decision record 3: personal use, no sandbox).
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[cfg(unix)]
 mod unix;
@@ -100,7 +100,15 @@ pub fn tokio_command<S: AsRef<OsStr>>(program: S) -> tokio::process::Command {
 /// First `name` on PATH (with `.cmd`/`.exe` on Windows).
 pub fn find_in_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
-    let suffixes: &[&str] = if cfg!(windows) { &["", ".exe", ".cmd"] } else { &[""] };
+    // On Windows an extensionless `npm` next to `npm.cmd` is a shell script
+    // that cannot be executed; only try the bare name when it has an extension.
+    let suffixes: &[&str] = if !cfg!(windows) {
+        &[""]
+    } else if Path::new(name).extension().is_some() {
+        &[""]
+    } else {
+        &[".exe", ".cmd"]
+    };
     std::env::split_paths(&path).find_map(|dir| {
         suffixes
             .iter()
