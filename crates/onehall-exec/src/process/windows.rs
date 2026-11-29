@@ -7,7 +7,6 @@ use std::{
 };
 use onehall_core::tasks::runtime::RunDomain;
 use tokio::process::{Child, Command};
-use std::os::windows::process::CommandExt as _;
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE},
     System::{

@@ -1,3 +1,4 @@
+#![cfg(unix)] // uses `sleep`, `ps` and kill(2); the Windows tree is checked live in P7 step D
 //! ExecRuntime end to end against a fake ACP adapter (a node script installed
 //! as the managed codex adapter): the whole path of a team task - register,
 //! snapshot, review, approve, dispatch - with the real Controller, real
