@@ -38,7 +38,9 @@ fn is_device_name(name: &str) -> bool {
 /// not hidden, at most `MAX_NAME_BYTES` bytes. Letters of any language and
 /// inner spaces are fine. Returns the base name of `raw` when it passes.
 pub fn safe_name(raw: &str) -> Option<String> {
-    let base = Path::new(raw).file_name()?.to_str()?;
+    // Not `Path::file_name`: its idea of a separator differs by platform
+    // (`a:b` is a drive on Windows), and a name must be judged the same everywhere.
+    let base = raw.rsplit(['/', '\\']).next()?;
     let ok = (1..=MAX_NAME_BYTES).contains(&base.len())
         && !base.starts_with('.')
         && !base.starts_with(' ')

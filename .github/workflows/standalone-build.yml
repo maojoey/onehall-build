@@ -101,7 +101,11 @@ jobs:
     needs: web
     # Built inside Ubuntu 20.04 so the binary needs glibc 2.31 at most.
     runs-on: ubuntu-24.04-arm
-    container: ubuntu:20.04
+    container:
+      image: ubuntu:20.04
+      # An init process reaps killed children; without one they stay zombies
+      # and the process-group tests count them as alive.
+      options: --init
     timeout-minutes: 90
     env:
       DEBIAN_FRONTEND: noninteractive
