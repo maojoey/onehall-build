@@ -44,7 +44,9 @@ fn describe(state: &State) -> String {
 
 pub async fn run(mut args: Vec<String>, data_dir: Option<PathBuf>) -> i32 {
     let codeg_url = take_flag(&mut args, "--codeg-url").or_else(|| std::env::var("ONEHALL_CODEG_URL").ok()).unwrap_or_else(|| DEFAULT_CODEG.into());
-    let onehall_url = take_flag(&mut args, "--onehall-url").unwrap_or_else(|| DEFAULT_ONEHALL.into());
+    // The installed service's own address, when there is one.
+    let installed = crate::layout::Layout::default().config().ok().map(|c| c.local_url());
+    let onehall_url = take_flag(&mut args, "--onehall-url").or(installed).unwrap_or_else(|| DEFAULT_ONEHALL.into());
     let mcp = take_flag(&mut args, "--mcp-bin");
     let token_file = take_flag(&mut args, "--codeg-token-file");
     let Some(action) = args.first().cloned() else { usage() };

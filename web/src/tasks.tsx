@@ -3,7 +3,7 @@ import { call, openCodeg, LOCAL_CODEG, type CodegLink, type Hall } from "./api"
 import { ExternalLink } from "lucide-react"
 import { Attach } from "./attach"
 import { FileLinks } from "./files"
-import { Act, Card, Empty, Err, Field, Page, Refresh, StatusBadge, Table, Time, engineLabel, useLoad } from "./ui"
+import { Act, Card, Empty, Err, Field, Page, Refresh, StatusBadge, Table, Time, engineLabel, useLoad, usePollWhile } from "./ui"
 
 type Member = { memberId: string; name: string; engine: string; enabled: boolean }
 
@@ -20,6 +20,7 @@ const FINAL = ["succeeded", "failed", "cancelled", "completed"]
 // While the agent is working its session file is being written; Codex also
 // lets only one client write a session at a time.
 const RUNNING = ["running", "awaiting_permission", "cancel_requested"]
+const LIVE = [...RUNNING, "queued", "starting"]
 
 export function Tasks({ hall }: { hall: Hall }) {
   const { data, error, reload } = useLoad(
@@ -34,6 +35,8 @@ export function Tasks({ hall }: { hall: Hall }) {
     [hall, data]
   )
   const stuck = orphans.data ?? []
+  // A stop or a finish shows at once, not at the next manual refresh.
+  usePollWhile((data ?? []).some((t) => LIVE.includes(t.status)), reload)
   return (
     <Page title="任务" desc="这个堂里的任务，点标题看详情。">
       <NewTask
@@ -185,10 +188,11 @@ type Detail = {
 type QueueItem = { taskId: string | null; files: string; resultFiles: string }
 
 function Detail({ hall, id, close }: { hall: Hall; id: string; close: () => void }) {
-  const { data, error } = useLoad(
+  const { data, error, reload } = useLoad(
     () => call<Detail>(hall, "api", "hall_get_task", { taskId: id }),
     [hall, id]
   )
+  usePollWhile(!!data && LIVE.includes(data.status), reload)
   // Work that came from another hall carries its files; show them to download.
   const items = useLoad(
     () => call<QueueItem[]>(hall, "cross", "queue", { limit: 200 }).catch(() => [] as QueueItem[]),

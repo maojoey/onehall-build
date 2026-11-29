@@ -27,6 +27,18 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   return { data, error, reload }
 }
 
+/// While `active`, calls `reload` every `ms` (and right away on change), so a
+/// status that changed on the server shows up without a manual refresh.
+export function usePollWhile(active: boolean, reload: () => void, ms = 2000) {
+  useEffect(() => {
+    if (!active) return
+    const t = setInterval(() => {
+      if (document.visibilityState !== "hidden") reload()
+    }, ms)
+    return () => clearInterval(t)
+  }, [active, reload, ms])
+}
+
 export function message(e: unknown): string {
   return e instanceof ApiError || e instanceof Error ? e.message : String(e)
 }

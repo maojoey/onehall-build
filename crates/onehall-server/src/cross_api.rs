@@ -112,6 +112,50 @@ async fn owner_op(
             // The secret is shown once; only its hash is kept.
             out(json!({"hallId": id, "secret": secret}))
         }
+        // Headquarters: a one-time join code for a branch (new, or a fresh
+        // secret for one that exists). The branch may send work here at the
+        // given tier (default `all`).
+        "invite" => {
+            let me = store::identity(db).await?.ok_or_else(|| invalid("Set this hall's name first"))?;
+            if me.role != "hq" {
+                return Err(invalid("Only a headquarters can add branches"));
+            }
+            let name = d(&v, "name");
+            let url = onehall_core::cross::join::relay_url(&d(&v, "url"))?;
+            let existing = store::list_peers(db).await?.into_iter().find(|p| p.name == name);
+            let (hall_id, secret) = match existing {
+                Some(p) => {
+                    let secret = store::rotate_peer_secret(db, &p.hall_id).await?;
+                    c.hub.kick(&p.name);
+                    (p.hall_id, secret)
+                }
+                None => store::register_peer(db, &name).await?,
+            };
+            store::grant(db, &name, Some("*"), v["tier"].as_str()).await?;
+            let code = onehall_core::cross::join::JoinCode { v: 1, url, hq: me.name, name, hall_id: hall_id.clone(), secret };
+            out(json!({"hallId": hall_id, "code": onehall_core::cross::join::encode(&code)}))
+        }
+        // Branch: link to the headquarters from a join code, and let it send
+        // work here at the given tier (default `all`).
+        "join" => {
+            let code = onehall_core::cross::join::decode(&d(&v, "code"))?;
+            if store::identity(db).await?.is_some_and(|i| i.role == "hq") {
+                return Err(invalid("This hall is a headquarters; a branch joins from its own hall"));
+            }
+            store::set_identity(db, &code.name, "branch").await?;
+            store::save_link(db, &code.url, &code.hall_id, &code.secret).await?;
+            store::grant(db, &code.hq, Some("*"), v["tier"].as_str()).await?;
+            out(json!({"hq": code.hq, "name": code.name}))
+        }
+        "remove_peer" => {
+            let hall_id = d(&v, "hallId");
+            let name = store::list_peers(db).await?.into_iter().find(|p| p.hall_id == hall_id).map(|p| p.name);
+            store::remove_peer(db, &hall_id).await?;
+            if let Some(n) = name {
+                c.hub.kick(&n);
+            }
+            out(json!({}))
+        }
         "set_peer_enabled" => {
             let enabled = v["enabled"].as_bool().unwrap_or(false);
             store::set_peer_enabled(db, &d(&v, "hallId"), enabled).await?;

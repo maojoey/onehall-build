@@ -55,26 +55,9 @@ pub struct Uploads {
     limits: Limits,
 }
 
-/// A file name a peer hall will accept: letters, digits, `.`, `_`, `-`.
+/// A file name a peer hall will accept; see `files::sanitize_name`.
 pub fn clean_name(raw: &str) -> String {
-    let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
-    let mut s: String = base
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' })
-        .collect();
-    while s.contains("__") {
-        s = s.replace("__", "_");
-    }
-    while s.starts_with('.') {
-        s.remove(0);
-    }
-    s.truncate(100);
-    if s.is_empty() || s.chars().all(|c| c == '_') {
-        // Keep an extension so the kind of file survives.
-        let ext: String = base.rsplit('.').next().filter(|e| e.len() <= 8 && *e != base).unwrap_or("").chars().filter(char::is_ascii_alphanumeric).collect();
-        s = if ext.is_empty() { "file".into() } else { format!("file.{ext}") };
-    }
-    s
+    super::files::sanitize_name(raw)
 }
 
 impl Uploads {

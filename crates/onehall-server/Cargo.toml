@@ -24,7 +24,7 @@ serde_json.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
 http.workspace = true
-tokio-tungstenite = "0.26"
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
 sea-orm.workspace = true
 url.workspace = true
 reqwest.workspace = true

@@ -138,6 +138,7 @@ pub fn routes(st: Arc<WebState>) -> Router {
         .route("/_hall/b/{branch}/files/{*rest}", axum::routing::any(branch_files))
         .route_layer(axum::middleware::from_fn_with_state(st.clone(), require_session));
     Router::new()
+        .route("/_hall/version", get(|| async { json_reply(StatusCode::OK, json!({ "version": env!("CARGO_PKG_VERSION") })) }))
         .route("/_hall/auth/login", post(login))
         .route("/_hall/auth/logout", post(logout))
         .merge(guarded)

@@ -1,0 +1,7 @@
+# The OneHall release PUBLIC key (minisign), built into the updater, is not a secret.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "release public key"
+paths = ['''crates/onehall-cli/release\.pub''']

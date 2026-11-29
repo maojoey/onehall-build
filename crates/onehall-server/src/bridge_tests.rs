@@ -127,3 +127,64 @@ async fn handling_an_interrupted_run_is_an_owner_operation() {
     assert_eq!((code, body), (200, json!([])));
     assert_eq!(w.post("/cross/resolve_orphan", OWNER, json!({"taskId": "x"})).await.0, 404);
 }
+
+#[tokio::test]
+async fn a_headquarters_invites_a_branch_rotates_its_code_and_removes_it() {
+    let w = world().await;
+    assert_eq!(w.post("/cross/invite", "nope", json!({"name": "mac", "url": "http://192.0.2.7:47700"})).await.0, 401);
+    let (code, a) = w.post("/cross/invite", OWNER, json!({"name": "mac", "url": "http://192.0.2.7:47700"})).await;
+    assert_eq!(code, 200, "{a}");
+    let first = onehall_core::cross::join::decode(a["code"].as_str().unwrap()).unwrap();
+    assert_eq!((first.hq.as_str(), first.name.as_str(), first.url.as_str()), ("hq", "mac", "ws://192.0.2.7:47700/relay/ws"));
+    // The branch may send work here at tier all.
+    let (_, grants) = w.post("/cross/grants", OWNER, json!({})).await;
+    assert!(grants.as_array().unwrap().iter().any(|g| g["originHall"] == "mac" && g["tier"] == "all"));
+    // A second invite for the same name gives a new secret and the same id.
+    let (_, b) = w.post("/cross/invite", OWNER, json!({"name": "mac", "url": "http://192.0.2.7:47700"})).await;
+    let second = onehall_core::cross::join::decode(b["code"].as_str().unwrap()).unwrap();
+    assert_eq!(first.hall_id, second.hall_id);
+    assert_ne!(first.secret, second.secret);
+    // A bad address is refused; a headquarters cannot join another.
+    assert_ne!(w.post("/cross/invite", OWNER, json!({"name": "x", "url": "ftp://nope"})).await.0, 200);
+    assert_ne!(w.post("/cross/join", OWNER, json!({"code": b["code"]})).await.0, 200);
+    // Removing it leaves no peer.
+    assert_eq!(w.post("/cross/remove_peer", OWNER, json!({"hallId": first.hall_id})).await.0, 200);
+    let (_, peers) = w.post("/cross/peers", OWNER, json!({})).await;
+    assert_eq!(peers, json!([]));
+}
+
+#[tokio::test]
+async fn a_branch_joins_from_a_code_and_grants_the_headquarters() {
+    let w = world().await; // identity is replaced below by a branch world
+    let _ = w;
+    let data = tempfile::tempdir().unwrap();
+    let db = onehall_store::testing::fresh_in_memory_db().await.conn;
+    store::set_identity(&db, "mac", "branch").await.unwrap();
+    let hub = hub::Hub::new(db.clone());
+    let engine = Engine::new(db.clone(), Arc::new(Idle), hub.clone(), data.path().to_path_buf());
+    hub.attach(engine.clone());
+    let cross = Arc::new(cross_api::Cross { hub, engine, db, tokens: Arc::new(cross_api::RunTokens::default()), data_dir: data.path().to_path_buf(), codeg: None, control: None });
+    let app = cross_api::routes(cross, OWNER.into());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let br = World { url, data, http: reqwest::Client::new() };
+    let code = onehall_core::cross::join::encode(&onehall_core::cross::join::JoinCode {
+        v: 1,
+        url: "ws://192.0.2.7:47700/relay/ws".into(),
+        hq: "总堂".into(),
+        name: "win".into(),
+        hall_id: "id-9".into(),
+        secret: "s".into(),
+    });
+    assert_ne!(br.post("/cross/join", OWNER, json!({"code": "oh1.nonsense"})).await.0, 200);
+    let (status, r) = br.post("/cross/join", OWNER, json!({"code": code})).await;
+    assert_eq!(status, 200, "{r}");
+    assert_eq!(r, json!({"hq": "总堂", "name": "win"}));
+    let (_, link) = br.post("/cross/link", OWNER, json!({})).await;
+    assert_eq!(link["hallId"], "id-9");
+    let (_, id) = br.post("/cross/identity", OWNER, json!({})).await;
+    assert_eq!(id["name"], "win");
+    let (_, grants) = br.post("/cross/grants", OWNER, json!({})).await;
+    assert!(grants.as_array().unwrap().iter().any(|g| g["originHall"] == "总堂" && g["tier"] == "all"));
+}

@@ -435,7 +435,7 @@ async fn a_browser_upload_can_be_sent_with_a_dispatch() {
     let ups = hq.engine.uploads().clone();
     let data: Vec<u8> = (0..5 * CHUNK + 3).map(|i| (i % 251) as u8).collect();
     let up = ups.create("报告 final.pdf", data.len() as u64, "", "k").await.unwrap();
-    assert_eq!(up.upload.name, "_final.pdf", "a name the other hall accepts");
+    assert_eq!(up.upload.name, "报告 final.pdf", "Chinese letters and spaces are kept");
     let (mut f, _) = ups.begin_chunk(&up.upload.upload_id, 0).await.ok().unwrap();
     f.write_all(&data).await.unwrap();
     f.flush().await.unwrap();

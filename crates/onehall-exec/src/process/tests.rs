@@ -76,8 +76,18 @@ async fn isolation_a_descendant_that_left_the_group_is_killed_and_still_counted(
     let mut line = String::new();
     tokio::time::timeout(Duration::from_secs(5), reader.read_line(&mut line)).await.unwrap().unwrap();
     let escaped: i32 = line.trim().parse().unwrap();
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_ne!(unsafe { libc::getpgid(escaped) }, unsafe { libc::getpgid(child.id().unwrap() as i32) }, "it left the group");
+    // Poll: under load the perl start-up can take well over a fixed pause.
+    let leader = child.id().unwrap() as i32;
+    let mut left = false;
+    for _ in 0..100 {
+        let pg = unsafe { libc::getpgid(escaped) };
+        if pg != -1 && pg != unsafe { libc::getpgid(leader) } {
+            left = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(left, "it left the group");
     group.cancel().unwrap();
     let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
     tokio::time::sleep(Duration::from_millis(300)).await;

@@ -110,6 +110,55 @@ describe("signed in", () => {
     )
   })
 
+  it("adds a branch and shows its join code once; a branch pastes a code to join", async () => {
+    const calls = serve((p) => {
+      if (p === "/_hall/auth/me") return { hall: null, branch: null }
+      if (p === "/_hall/gateway/branches") return branches
+      if (p.endsWith("/cross/invite")) return { hallId: "h1", code: "oh1.abc" }
+      if (p.endsWith("/cross/join")) return { hq: "总堂", name: "mac" }
+      if (p.endsWith("/cross/peers")) return [{ hallId: "h0", name: "win", enabled: true }]
+      return []
+    })
+    render(<App />)
+    await userEvent.click(await screen.findByText("分堂"))
+    await userEvent.type(await screen.findByPlaceholderText("例如 mac"), "mac")
+    await userEvent.click(screen.getByRole("button", { name: "添加分堂" }))
+    expect(await screen.findByDisplayValue("oh1.abc")).toBeInTheDocument()
+    const invite = calls.find((c) => c.path.endsWith("/cross/invite"))?.body as Record<string, string>
+    expect(invite.name).toBe("mac")
+    expect(invite.tier).toBe("all")
+    expect(invite.url).toBe(window.location.origin)
+    await userEvent.click(screen.getByRole("button", { name: "已抄好" }))
+    expect(screen.queryByDisplayValue("oh1.abc")).toBeNull()
+    await userEvent.type(screen.getByPlaceholderText("oh1...."), "oh1.zzz")
+    await userEvent.click(screen.getByRole("button", { name: "加入" }))
+    expect(await screen.findByText(/已加入总堂 总堂/)).toBeInTheDocument()
+    expect(calls.find((c) => c.path.endsWith("/cross/join"))?.body).toEqual({ code: "oh1.zzz" })
+  })
+
+  it("edits a member through hall_update_member", async () => {
+    const calls = serve((p) => {
+      if (p === "/_hall/auth/me") return { hall: null, branch: null }
+      if (p === "/_hall/gateway/branches") return branches
+      if (p.endsWith("/api/hall_list_members"))
+        return [{ memberId: "m1", name: "老名", role: "worker", engine: "codex", cwd: "/w", enabled: true, revision: 3 }]
+      return []
+    })
+    render(<App />)
+    await userEvent.click(await screen.findByRole("button", { name: "修改" }))
+    const name = await screen.findByDisplayValue("老名")
+    await userEvent.clear(name)
+    await userEvent.type(name, "新名")
+    await userEvent.click(screen.getByRole("button", { name: "保存" }))
+    await waitFor(() =>
+      expect(calls.find((c) => c.path.endsWith("/api/hall_update_member"))?.body).toEqual({
+        memberId: "m1",
+        expectedRevision: 3,
+        draft: { name: "新名", role: "worker", engine: "codex" },
+      })
+    )
+  })
+
   describe("open in Codeg", () => {
     const task = { taskId: "t1", memberId: "m", title: "做点事", status: "succeeded", revision: 1, updatedAt: "2026-11-26T00:00:00Z" }
     function serveTask(status: string, link: unknown) {

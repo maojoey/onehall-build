@@ -82,6 +82,10 @@ async fn main() {
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn,onehall_core::tasks::runtime=info"));
     tracing_subscriber::fmt().with_env_filter(filter).with_ansi(false).init();
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--version") {
+        println!("onehall-server {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     let Some(data_dir) = arg(&mut args, "--data-dir").map(PathBuf::from) else {
         eprintln!("usage: onehall-server --data-dir DIR [--port N]");
         std::process::exit(2);

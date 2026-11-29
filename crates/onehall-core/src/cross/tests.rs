@@ -645,6 +645,26 @@ async fn peers_authenticate_by_secret_and_a_disabled_peer_cannot() {
 }
 
 #[tokio::test]
+async fn a_rotated_secret_replaces_the_old_one_and_a_removed_peer_loses_its_grants() {
+    let db = fresh_in_memory_db().await.conn;
+    store::set_identity(&db, "hq", "hq").await.unwrap();
+    let (id, old) = store::register_peer(&db, "win").await.unwrap();
+    store::grant(&db, "win", Some("*"), None).await.unwrap();
+    let new = store::rotate_peer_secret(&db, &id).await.unwrap();
+    assert!(store::authenticate_peer(&db, &id, &old).await.unwrap().is_none(), "the old secret is dead");
+    assert!(store::authenticate_peer(&db, &id, &new).await.unwrap().is_some());
+    assert!(store::rotate_peer_secret(&db, "nope").await.is_err());
+    assert_eq!(store::remove_peer(&db, &id).await.unwrap(), "win");
+    assert!(store::authenticate_peer(&db, &id, &new).await.unwrap().is_none());
+    assert!(store::list_peers(&db).await.unwrap().is_empty());
+    assert!(store::list_grants(&db).await.unwrap().iter().all(|g| g.revoked_at.is_some()), "its grants are revoked");
+    assert!(store::remove_peer(&db, &id).await.is_err());
+    // The name can be registered again, with a new id and secret.
+    let (id2, _) = store::register_peer(&db, "win").await.unwrap();
+    assert_ne!(id, id2);
+}
+
+#[tokio::test]
 async fn nothing_starts_on_a_member_whose_last_run_is_still_winding_down() {
     let (_hq, br) = pair().await;
     store::intake(&br.db, true, &env("br", "w1", 0)).await.unwrap();

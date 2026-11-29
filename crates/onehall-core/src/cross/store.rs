@@ -1168,3 +1168,45 @@ pub async fn open_children(db: &DatabaseConnection, parent_item: &str) -> Result
     .await
     .map_err(storage)
 }
+
+// ------------------------------------------------------------ peer upkeep
+
+/// Headquarters: forget a branch. Its grants stop working at once (revoked,
+/// kept in the audit trail), and it can no longer authenticate.
+pub async fn remove_peer(db: &DatabaseConnection, hall_id: &str) -> Result<String, HallError> {
+    let row = db
+        .query_one(sql("SELECT name FROM hall_cross_peer WHERE hall_id=?", vec![hall_id.into()]))
+        .await
+        .map_err(storage)?
+        .ok_or_else(|| HallError::not_found("No such branch"))?;
+    let name: String = row.try_get("", "name").map_err(storage)?;
+    let t = now();
+    db.execute(sql(
+        "UPDATE hall_cross_grant SET enabled=0,revoked_at=?,revision=revision+1,updated_at=? WHERE hall_key=? AND enabled=1",
+        vec![t.clone().into(), t.into(), hall_id.into()],
+    ))
+    .await
+    .map_err(storage)?;
+    db.execute(sql("DELETE FROM hall_cross_peer WHERE hall_id=?", vec![hall_id.into()])).await.map_err(storage)?;
+    audit(db, Audit::admin("peer_removed", &name)).await?;
+    Ok(name)
+}
+
+/// Headquarters: a new secret for a branch (the old one stops working). The
+/// secret is returned once.
+pub async fn rotate_peer_secret(db: &DatabaseConnection, hall_id: &str) -> Result<String, HallError> {
+    let secret = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+    let n = db
+        .execute(sql(
+            "UPDATE hall_cross_peer SET credential_hash=?,enabled=1 WHERE hall_id=?",
+            vec![hash(&secret).into(), hall_id.into()],
+        ))
+        .await
+        .map_err(storage)?
+        .rows_affected();
+    if n != 1 {
+        return Err(HallError::not_found("No such branch"));
+    }
+    audit(db, Audit::admin("peer_secret_rotated", hall_id)).await?;
+    Ok(secret)
+}

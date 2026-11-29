@@ -1,0 +1,140 @@
+name: OneHall standalone build
+
+# Runs on every push to the `standalone` branch of the public build
+# repository, and nowhere else. No secrets; the token can only read.
+on:
+  push:
+    branches: [standalone]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standalone-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: never
+  RUST_VERSION: "1.99.1"
+
+jobs:
+  web:
+    name: web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+        with:
+          version: 11.9.0
+      - name: Build
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm lint
+          pnpm test
+          pnpm build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  native:
+    name: ${{ matrix.platform }}
+    needs: web
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: windows-x64, runner: windows-2022, shell: pwsh }
+          - { platform: macos-x64, runner: macos-15-intel, shell: bash }
+          - { platform: macos-arm64, runner: macos-15, shell: bash }
+    defaults:
+      run:
+        # Git Bash's usr/bin/link.exe would shadow the MSVC linker on Windows.
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install ${{ env.RUST_VERSION }} --profile minimal --component rustdoc --component clippy --no-self-update
+          rustup default ${{ env.RUST_VERSION }}
+          rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.platform }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Test
+        run: cargo test --workspace
+      - name: Build
+        run: cargo build --release -p onehall-server -p onehall-mcp -p onehall-cli
+      - name: Pack
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: bash ci/pack.sh "$PLATFORM"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: onehall-standalone-${{ matrix.platform }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 1
+
+  linux-arm64:
+    name: linux-arm64
+    needs: web
+    # Built inside Ubuntu 20.04 so the binary needs glibc 2.31 at most.
+    runs-on: ubuntu-24.04-arm
+    container: ubuntu:20.04
+    timeout-minutes: 90
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl build-essential pkg-config git perl procps
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: |
+          curl -fsSL https://sh.rustup.rs -o /tmp/rustup.sh
+          sh /tmp/rustup.sh -y --profile minimal --default-toolchain ${{ env.RUST_VERSION }} --component rustdoc --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: web-dist
+          path: web/dist
+      - name: Test
+        run: cargo test --workspace
+      - name: Build
+        run: cargo build --release -p onehall-server -p onehall-mcp -p onehall-cli
+      - name: Highest glibc symbol the binaries need
+        run: |
+          for b in target/release/onehall target/release/onehall-server target/release/onehall-mcp; do
+            echo "$b: $(objdump -T "$b" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+          done
+      - name: Pack
+        run: bash ci/pack.sh linux-arm64
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: onehall-standalone-linux-arm64
+          path: dist
+          if-no-files-found: error
+          retention-days: 1

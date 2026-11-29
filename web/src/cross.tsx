@@ -4,7 +4,7 @@ import { Attach } from "./attach"
 import { FileLinks } from "./files"
 import {
   Act, Card, DecisionBadge, directionLabel, Empty, engineLabel, Err, eventLabel, Field, MODES,
-  Page, Refresh, short, StatusBadge, Table, Time, tierLabel, useLoad, Badge,
+  Page, Refresh, short, StatusBadge, Table, Time, tierLabel, useLoad, usePollWhile, Badge,
 } from "./ui"
 
 type Item = {
@@ -25,6 +25,7 @@ export function Queue({ hall }: { hall: Hall }) {
     () => call<Item[]>(hall, "cross", "queue", { limit: 100 }),
     [hall]
   )
+  usePollWhile((data ?? []).some((i) => ["queued", "running", "paused"].includes(i.status)), reload)
   const x = (op: string, it: Item, extra = {}) =>
     call(hall, "cross", op, { itemId: it.itemId, expectedRevision: it.revision, ...extra })
   return (
@@ -108,6 +109,11 @@ const CUSTOM = "\u0000custom"
 export function Dispatch({ hall }: { hall: Hall }) {
   const out = useLoad(() => call<Out[]>(hall, "cross", "outbox", { limit: 50 }), [hall])
   const halls = useLoad(() => call<HallInfo[]>(hall, "cross", "halls"), [hall])
+  // A stop, a finish or a late file shows up without a manual refresh.
+  usePollWhile(
+    (out.data ?? []).some((o) => ["sending", "queued", "running"].includes(o.status) || (o.filesPending ?? 0) > 0 || (o.resultPending ?? 0) > 0),
+    out.reload
+  )
   const [f, setF] = useState({
     targetHall: "",
     targetMember: "",

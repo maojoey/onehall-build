@@ -12,12 +12,20 @@ export function Branches({ hall }: { hall: Hall }) {
   const peers = useLoad(() => call<Peer[]>(hall, "cross", "peers"), [hall])
   const link = useLoad(() => call<Link>(hall, "cross", "link"), [hall])
   const [name, setName] = useState("")
-  const [secret, setSecret] = useState<{ name: string; hallId: string; secret: string } | null>(null)
+  const [addr, setAddr] = useState(window.location.origin)
+  const [tier, setTier] = useState("all")
+  const [code, setCode] = useState<{ name: string; code: string } | null>(null)
+  const [joinCode, setJoinCode] = useState("")
+  const [joined, setJoined] = useState<string | null>(null)
+  const invite = async (n: string) => {
+    const r = await call<{ code: string }>(hall, "cross", "invite", { name: n, url: addr, tier })
+    setCode({ name: n, code: r.code })
+  }
   const [edit, setEdit] = useState<Record<string, string>>({})
   const [l, setL] = useState({ hqUrl: "", hallId: "", secret: "" })
   const [me, setMe] = useState({ name: "", role: "branch" })
   return (
-    <Page title="分堂" desc="总堂登记哪些分堂可以连上来；分堂在这里设置总堂的地址。">
+    <Page title="分堂" desc="总堂在这里添加分堂并给出加入码；分堂贴上加入码就连上总堂。">
       <Card title="这一堂">
         <Err text={id.error} />
         <p>
@@ -78,6 +86,17 @@ export function Branches({ hall }: { hall: Hall }) {
                     </div>
                   </td>
                   <td className="actions">
+                    <Act small label="重新生成加入码" run={() => invite(p.name)} done={peers.reload} />
+                    <Act
+                      small
+                      danger
+                      label="移除"
+                      run={async () => {
+                        if (!window.confirm(`移除分堂 ${p.name}？它连不上来，授权也会收回。`)) return
+                        await call(hall, "cross", "remove_peer", { hallId: p.hallId })
+                      }}
+                      done={peers.reload}
+                    />
                     <Act
                       small
                       label={p.enabled ? "停用" : "启用"}
@@ -93,36 +112,67 @@ export function Branches({ hall }: { hall: Hall }) {
         <div className="card-body" style={{ borderTop: "1px solid var(--border)", marginTop: 0 }}>
           <div className="form">
             <Field label="新分堂的名字">
-              <input value={name} onChange={(e) => setName(e.target.value)} />
+              <input placeholder="例如 mac" value={name} onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <Field label="分堂连总堂用的地址" hint="分堂的电脑要能打开这个地址" full>
+              <input value={addr} onChange={(e) => setAddr(e.target.value)} />
+            </Field>
+            <Field label="分堂可以派活过来的权限">
+              <select value={tier} onChange={(e) => setTier(e.target.value)}>
+                <option value="all">全部</option>
+                <option value="workspace">工作区（仅 Codex）</option>
+              </select>
             </Field>
           </div>
           <div className="form-actions">
             <Act
               primary
-              label="登记分堂"
-              disabled={!name}
-              run={async () => {
-                const r = await call<{ hallId: string; secret: string }>(hall, "cross", "register_peer", { name })
-                setSecret({ name, ...r })
-              }}
+              label="添加分堂"
+              disabled={!name || !addr}
+              run={() => invite(name)}
               done={() => {
                 setName("")
                 peers.reload()
               }}
             />
           </div>
-          {secret && (
+          {code && (
             <div className="stack" style={{ gap: 8 }}>
-              <p className="notice">只显示这一次，请马上抄到分堂上。分堂 {secret.name}：</p>
-              <pre>{`编号 ${secret.hallId}\n密钥 ${secret.secret}`}</pre>
-              <div>
-                <button onClick={() => setSecret(null)}>已抄好</button>
+              <p className="notice">加入码只显示这一次。在分堂上运行 onehall join，或把它贴到分堂网页的“加入总堂”里。分堂 {code.name}：</p>
+              <textarea readOnly rows={4} value={code.code} onFocus={(e) => e.currentTarget.select()} />
+              <div className="row">
+                <button onClick={() => navigator.clipboard?.writeText(code.code)}>复制</button>
+                <button onClick={() => setCode(null)}>已抄好</button>
               </div>
             </div>
           )}
         </div>
       </Card>
-      <Card title="连到总堂" desc="在分堂上设置。">
+      <Card title="加入总堂" desc="在分堂上做：贴上总堂给的加入码。">
+        <div className="form">
+          <Field label="加入码" full>
+            <textarea rows={3} placeholder="oh1...." value={joinCode} onChange={(e) => setJoinCode(e.target.value)} />
+          </Field>
+        </div>
+        <div className="form-actions">
+          <Act
+            primary
+            label="加入"
+            disabled={!joinCode.trim()}
+            run={async () => {
+              const r = await call<{ hq: string; name: string }>(hall, "cross", "join", { code: joinCode })
+              setJoined(`已加入总堂 ${r.hq}，本堂名字 ${r.name}。`)
+            }}
+            done={() => {
+              setJoinCode("")
+              link.reload()
+              id.reload()
+            }}
+          />
+        </div>
+        {joined && <p className="notice">{joined}</p>}
+      </Card>
+      <Card title="连到总堂（手动）" desc="不用加入码时，自己填总堂给的编号和密钥。">
         <Err text={link.error} />
         <p className="sub">
           当前：{link.data?.hqUrl ? `${link.data.hqUrl}（编号 ${link.data.hallId}）` : "未设置"}

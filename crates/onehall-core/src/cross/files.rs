@@ -10,14 +10,79 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Longest file name, in bytes. Below the 255 of common file systems, and
+/// the same on every platform so a name valid here is valid on the peer.
+pub const MAX_NAME_BYTES: usize = 200;
+
+const RESERVED_CHARS: &str = "<>:\"/\\|?*";
+const DEVICE_NAMES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
+
+fn bad_char(c: char) -> bool {
+    c.is_control()
+        || RESERVED_CHARS.contains(c)
+        // Zero-width and bidirectional controls can disguise an extension.
+        || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
+}
+
+/// `CON`, `nul.txt`, `COM1.tar.gz`: names Windows treats as devices.
+fn is_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ').to_ascii_uppercase();
+    if DEVICE_NAMES.contains(&stem.as_str()) {
+        return true;
+    }
+    (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit()
+}
+
+/// A name that is safe on every platform: no separator, no `..`, no control
+/// or Windows-reserved character, no device name, no trailing dot or space,
+/// not hidden, at most `MAX_NAME_BYTES` bytes. Letters of any language and
+/// inner spaces are fine. Returns the base name of `raw` when it passes.
 pub fn safe_name(raw: &str) -> Option<String> {
     let base = Path::new(raw).file_name()?.to_str()?;
-    let ok = (1..=100).contains(&base.len())
+    let ok = (1..=MAX_NAME_BYTES).contains(&base.len())
         && !base.starts_with('.')
-        && base
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+        && !base.starts_with(' ')
+        && !base.ends_with(['.', ' '])
+        && !base.chars().any(bad_char)
+        && !is_device_name(base);
     ok.then(|| base.to_owned())
+}
+
+/// Turns any text into a name `safe_name` accepts: the last path component,
+/// bad characters replaced by `_`, a device name prefixed, over-long names
+/// shortened on a character boundary with the extension kept.
+pub fn sanitize_name(raw: &str) -> String {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or("");
+    let mut s: String = base.chars().map(|c| if bad_char(c) { '_' } else { c }).collect();
+    s = s.trim_start_matches(['.', ' ']).trim_end_matches(['.', ' ']).to_owned();
+    if s.is_empty() || s.chars().all(|c| c == '_') {
+        let ext: String = base
+            .rsplit('.')
+            .next()
+            .filter(|e| e.len() <= 8 && *e != base)
+            .unwrap_or("")
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .collect();
+        s = if ext.is_empty() { "file".into() } else { format!("file.{ext}") };
+    }
+    if is_device_name(&s) {
+        s.insert(0, '_');
+    }
+    if s.len() > MAX_NAME_BYTES {
+        // Keep a short extension; cut the stem on a character boundary.
+        let (stem, ext) = match s.rfind('.') {
+            Some(i) if i > 0 && s.len() - i <= 16 => (s[..i].to_owned(), s[i..].to_owned()),
+            _ => (s.clone(), String::new()),
+        };
+        let room = MAX_NAME_BYTES - ext.len();
+        let mut cut = room.min(stem.len());
+        while !stem.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        s = format!("{}{}", stem[..cut].trim_end_matches(['.', ' ']), ext);
+    }
+    s
 }
 
 /// A file to send: where it is, and what it is.
@@ -72,7 +137,7 @@ pub fn resolve_in(roots: &[PathBuf], paths: &[String]) -> Result<Vec<(String, Pa
             return Err(invalid("A file must be a regular file inside the working directory"));
         }
         let name = safe_name(real.file_name().and_then(|n| n.to_str()).unwrap_or(""))
-            .ok_or_else(|| invalid("A file name may use letters, digits, . _ - only"))?;
+            .ok_or_else(|| invalid("A file name is not allowed (no path separators, control or reserved characters, device names, or trailing dots)"))?;
         if !seen.insert(name.clone()) {
             return Err(invalid("Two files share a name"));
         }
@@ -119,5 +184,77 @@ fn component(raw: &str) -> String {
         format!("_{s}")
     } else {
         s
+    }
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    #[test]
+    fn chinese_and_spaces_are_kept() {
+        for n in ["报告.txt", "空格 and 中文 名字.txt", "日本語のファイル.md", "Ünïcode café.pdf", "a b.tar.gz"] {
+            assert_eq!(safe_name(n).as_deref(), Some(n), "{n}");
+            assert_eq!(sanitize_name(n), n, "{n}");
+        }
+    }
+
+    #[test]
+    fn separators_dots_and_controls_are_refused() {
+        for n in ["", ".", "..", ".hidden", "a/b", "a\\b", "a\0b", "a\nb", "tab\there", "x\u{202E}txt.exe", "end.", "end ", " lead"] {
+            assert_eq!(safe_name(n).as_deref().filter(|s| *s == n), None, "{n:?}");
+        }
+        // A path keeps only its last component.
+        assert_eq!(safe_name("dir/ok.txt").as_deref(), Some("ok.txt"));
+        assert_eq!(sanitize_name("../../etc/passwd"), "passwd");
+        assert_eq!(sanitize_name("C:\\Users\\x\\报告.txt"), "报告.txt");
+    }
+
+    #[test]
+    fn windows_reserved_characters_are_replaced() {
+        assert_eq!(sanitize_name("a<b>c:d\"e|f?g*h.txt"), "a_b_c_d_e_f_g_h.txt");
+        for n in ["a<b", "a>b", "a:b", "a\"b", "a|b", "a?b", "a*b"] {
+            assert!(safe_name(n).is_none(), "{n}");
+        }
+    }
+
+    #[test]
+    fn device_names_are_refused_and_prefixed() {
+        for n in ["CON", "con.txt", "NUL", "Aux.tar.gz", "PRN", "COM1", "com9.log", "LPT3.txt", "CON .txt"] {
+            assert!(safe_name(n).is_none(), "{n}");
+            let c = sanitize_name(n);
+            assert!(c.starts_with('_'), "{n} -> {c}");
+            assert_eq!(safe_name(&c).as_deref(), Some(c.as_str()));
+        }
+        assert!(safe_name("console.txt").is_some());
+        assert!(safe_name("COM10").is_some());
+    }
+
+    #[test]
+    fn trailing_dots_and_spaces_are_removed() {
+        assert_eq!(sanitize_name("name. . "), "name");
+        assert_eq!(sanitize_name("...hidden.txt"), "hidden.txt");
+    }
+
+    #[test]
+    fn long_names_are_cut_on_a_char_boundary_and_keep_the_extension() {
+        let long = format!("{}.txt", "中".repeat(200)); // 600 bytes
+        let c = sanitize_name(&long);
+        assert!(c.len() <= MAX_NAME_BYTES, "{}", c.len());
+        assert!(c.ends_with(".txt"));
+        assert!(c.starts_with('中'));
+        assert_eq!(safe_name(&c).as_deref(), Some(c.as_str()));
+        let ascii = format!("{}.tar.gz", "a".repeat(500));
+        let c = sanitize_name(&ascii);
+        assert_eq!(c.len(), MAX_NAME_BYTES);
+        assert!(c.ends_with(".gz"));
+        assert!(safe_name(&"a".repeat(MAX_NAME_BYTES + 1)).is_none());
+    }
+
+    #[test]
+    fn nothing_usable_becomes_file() {
+        assert_eq!(sanitize_name(""), "file");
+        assert_eq!(sanitize_name("???"), "file");
+        assert_eq!(sanitize_name("***.png"), "___.png");
     }
 }

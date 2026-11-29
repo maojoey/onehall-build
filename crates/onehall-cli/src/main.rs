@@ -9,14 +9,19 @@
 //! onehall run --engine E --tier T --cwd DIR --data-dir DIR --prompt TEXT   (see run.rs)
 //! ```
 mod codeg;
+mod desktop;
+mod join;
+mod layout;
 mod run;
+mod service;
+mod update;
 
 use onehall_exec::adapters::{cli::AdapterKind, store};
 use std::path::PathBuf;
 
 pub fn usage() -> ! {
     eprintln!(
-        "usage:\n  onehall adapters install [claude|codex|all] --data-dir DIR [--version X.Y.Z]\n  onehall adapters status --data-dir DIR\n  onehall adapters rollback <claude|codex> --data-dir DIR\n  onehall import <old-db-path> --data-dir DIR\n  onehall codeg register|unregister|status --data-dir DIR [--codeg-url URL] [--onehall-url URL] [--mcp-bin PATH] [--codeg-token-file FILE]\n    (the Codeg token comes from ONEHALL_CODEG_TOKEN or the token file)"
+        "usage:\n  onehall service install [--role hq|branch] [--host IP] [--port N] [--name NAME] [--allow-any-host] [--env K=V] [--feed URL] [--root DIR] [--no-path]\n  onehall service uninstall|start|stop|restart|status [--purge --yes]\n  onehall join <code> [--tier all|workspace]\n  onehall token\n  onehall update [--check] [--feed URL] [--force]\n  onehall rollback\n  onehall desktop-switch [--check] [--fresh] [--skip-caches] [--backup-dir DIR] [--dir APP.CODEG] [--skip-import]\n  onehall version\n  onehall adapters install [claude|codex|all] --data-dir DIR [--version X.Y.Z]\n  onehall adapters status --data-dir DIR\n  onehall adapters rollback <claude|codex> --data-dir DIR\n  onehall import <old-db-path> --data-dir DIR\n  onehall codeg register|unregister|status --data-dir DIR [--codeg-url URL] [--onehall-url URL] [--mcp-bin PATH] [--codeg-token-file FILE]\n    (the Codeg token comes from ONEHALL_CODEG_TOKEN or the token file)"
     );
     std::process::exit(2)
 }
@@ -32,6 +37,12 @@ pub fn take_flag(args: &mut Vec<String>, name: &str) -> Option<String> {
     Some(value)
 }
 
+/// The data directory of the install on this machine, when there is one.
+fn installed_data_dir() -> Option<PathBuf> {
+    let l = layout::Layout::default();
+    l.config_file().is_file().then(|| l.data())
+}
+
 fn kinds(which: &str) -> Vec<AdapterKind> {
     match which {
         "claude" => vec![AdapterKind::Claude],
@@ -44,12 +55,22 @@ fn kinds(which: &str) -> Vec<AdapterKind> {
 #[tokio::main]
 async fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let data_dir = take_flag(&mut args, "--data-dir").map(PathBuf::from);
+    let data_dir = take_flag(&mut args, "--data-dir").map(PathBuf::from).or_else(installed_data_dir);
     let version = take_flag(&mut args, "--version");
     let code = match args.first().map(String::as_str) {
         Some("adapters") => adapters(&args[1..], data_dir, version).await,
         Some("import") => import(&args[1..], data_dir).await,
         Some("codeg") => codeg::run(args[1..].to_vec(), data_dir).await,
+        Some("service") => service::dispatch(args[1..].to_vec()).await,
+        Some("join") => join::join(args[1..].to_vec()).await,
+        Some("token") => join::token(args[1..].to_vec()),
+        Some("update") => update::update(args[1..].to_vec()).await,
+        Some("rollback") => update::rollback(args[1..].to_vec()).await,
+        Some("version") | Some("--version") => {
+            println!("onehall {}", layout::VERSION);
+            0
+        }
+        Some("desktop-switch") => desktop::run(args[1..].to_vec(), data_dir).await,
         Some("run") => run::run(args[1..].to_vec(), data_dir).await,
         _ => usage(),
     };
@@ -110,7 +131,10 @@ async fn adapters(args: &[String], data_dir: Option<PathBuf>, version: Option<St
 /// has data (the importer's own rule) and a target that is the old file.
 async fn import(args: &[String], data_dir: Option<PathBuf>) -> i32 {
     let (Some(old), Some(data_dir)) = (args.first(), data_dir) else { usage() };
-    let old = PathBuf::from(old);
+    import_from(&PathBuf::from(old), &data_dir).await
+}
+
+pub async fn import_from(old: &std::path::Path, data_dir: &std::path::Path) -> i32 {
     let target = data_dir.join("onehall.db");
     if let (Ok(a), Ok(b)) = (old.canonicalize(), target.canonicalize()) {
         if a == b {
@@ -118,14 +142,14 @@ async fn import(args: &[String], data_dir: Option<PathBuf>) -> i32 {
             return 1;
         }
     }
-    let db = match onehall_store::Database::open(&data_dir).await {
+    let db = match onehall_store::Database::open(data_dir).await {
         Ok(db) => db,
         Err(e) => {
             eprintln!("cannot open the new database: {e}");
             return 1;
         }
     };
-    match onehall_core::legacy::import(&old, &db).await {
+    match onehall_core::legacy::import(old, &db).await {
         Ok(report) => {
             for t in &report.tables {
                 println!("{}: {} -> {}", t.table, t.legacy_rows, t.imported_rows);

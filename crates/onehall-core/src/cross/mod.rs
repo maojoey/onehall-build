@@ -19,6 +19,7 @@
 pub mod api;
 pub mod engine;
 pub mod files;
+pub mod join;
 pub mod model;
 pub mod runner;
 pub mod store;
