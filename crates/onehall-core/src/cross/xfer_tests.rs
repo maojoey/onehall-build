@@ -88,7 +88,9 @@ fn part_files(h: &Hall) -> usize {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_arrives_in_chunks_with_its_hash_and_the_work_starts_after_it() {
-    let (hq, br) = xpair(small()).await;
+    // A slow, loaded machine (Windows CI) must not look like a stall here: the
+    // test asserts every chunk is sent exactly once.
+    let (hq, br) = xpair(Limits { stall: Duration::from_secs(5), ..small() }).await;
     let size = 40 * CHUNK + 123;
     let src = make_file(&cwd(&hq), "big.bin", size);
     let row = hq.engine.dispatch(out_with("br", "x1", cwd(&hq), &["big.bin"])).await.unwrap();
