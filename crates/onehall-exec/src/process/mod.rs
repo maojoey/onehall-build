@@ -102,12 +102,10 @@ pub fn find_in_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     // On Windows an extensionless `npm` next to `npm.cmd` is a shell script
     // that cannot be executed; only try the bare name when it has an extension.
-    let suffixes: &[&str] = if !cfg!(windows) {
-        &[""]
-    } else if Path::new(name).extension().is_some() {
-        &[""]
-    } else {
+    let suffixes: &[&str] = if cfg!(windows) && Path::new(name).extension().is_none() {
         &[".exe", ".cmd"]
+    } else {
+        &[""]
     };
     std::env::split_paths(&path).find_map(|dir| {
         suffixes
