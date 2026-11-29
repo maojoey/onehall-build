@@ -46,7 +46,7 @@ pub fn prepare_dir(dir: &Path) -> Result<PreparedDir, String> {
                 ConvertStringSecurityDescriptorToSecurityDescriptorW, SetNamedSecurityInfoW,
                 SDDL_REVISION_1, SE_FILE_OBJECT,
             },
-            GetSecurityDescriptorDacl, DACL_SECURITY_INFORMATION, PACL,
+            GetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION,
             PROTECTED_DACL_SECURITY_INFORMATION,
         },
     };
@@ -70,7 +70,7 @@ pub fn prepare_dir(dir: &Path) -> Result<PreparedDir, String> {
             ));
         }
         let (mut present, mut defaulted) = (0, 0);
-        let mut acl: PACL = std::ptr::null_mut();
+        let mut acl: *mut ACL = std::ptr::null_mut();
         let ok = GetSecurityDescriptorDacl(descriptor, &mut present, &mut acl, &mut defaulted);
         let result = if ok == 0 || present == 0 {
             ERROR_SUCCESS + 1
