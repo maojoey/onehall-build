@@ -56,9 +56,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { platform: windows-x64, runner: windows-2022, shell: pwsh }
-          - { platform: macos-x64, runner: macos-15-intel, shell: bash }
-          - { platform: macos-arm64, runner: macos-15, shell: bash }
+          - { platform: windows-x64, runner: windows-2022, shell: pwsh, test_args: "" }
+          - { platform: macos-x64, runner: macos-15-intel, shell: bash, test_args: "--all-targets" }
+          - { platform: macos-arm64, runner: macos-15, shell: bash, test_args: "--all-targets" }
     defaults:
       run:
         # Git Bash's usr/bin/link.exe would shadow the MSVC linker on Windows.
@@ -69,7 +69,8 @@ jobs:
           persist-credentials: false
       - name: Rust toolchain
         run: |
-          rustup toolchain install ${{ env.RUST_VERSION }} --profile minimal --component rustdoc --component clippy --no-self-update
+          # rustdoc (for doctests) is not offered for every target; tests then skip doctests.
+          rustup toolchain install ${{ env.RUST_VERSION }} --profile minimal --component rustdoc --no-self-update || rustup toolchain install ${{ env.RUST_VERSION }} --profile minimal --no-self-update
           rustup default ${{ env.RUST_VERSION }}
           rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -80,7 +81,7 @@ jobs:
           name: web-dist
           path: web/dist
       - name: Test
-        run: cargo test --workspace
+        run: cargo test --workspace ${{ matrix.test_args }}
       - name: Build
         run: cargo build --release -p onehall-server -p onehall-mcp -p onehall-cli
       - name: Pack
@@ -108,7 +109,7 @@ jobs:
       - name: Packages
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl build-essential pkg-config git perl procps
+          apt-get install -y --no-install-recommends ca-certificates curl build-essential pkg-config git perl procps python3
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
