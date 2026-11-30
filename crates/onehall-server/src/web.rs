@@ -42,6 +42,12 @@ pub enum Selector {
 }
 
 impl Selector {
+    fn mapped_host(&self, headers: &HeaderMap) -> Option<&str> {
+        let Self::Hosts { halls } = self else { return None };
+        let host = headers.get(header::HOST)?.to_str().ok()?.split(':').next()?.to_ascii_lowercase();
+        halls.get(&host).map(String::as_str)
+    }
+
     pub fn branch(&self, headers: &HeaderMap) -> Option<String> {
         match self {
             Self::Cookie => {
@@ -53,10 +59,8 @@ impl Selector {
                 let name = host.strip_suffix(&format!(".{}", base.to_ascii_lowercase()))?;
                 (!name.is_empty() && !name.contains('.')).then(|| name.to_owned())
             }
-            Self::Hosts { halls } => {
-                let host = headers.get(header::HOST)?.to_str().ok()?.split(':').next()?.to_ascii_lowercase();
-                halls.get(&host).cloned()
-            }
+            Self::Hosts { .. } => self.mapped_host(headers).map(str::to_owned)
+                .or_else(|| Self::Cookie.branch(headers)),
         }
     }
     /// The cookie domain a login needs so sibling hosts share it.
@@ -89,7 +93,7 @@ impl WebState {
 
     async fn codeg_branch(&self, h: &HeaderMap) -> Option<String> {
         let selected = self.selector.branch(h)?;
-        if matches!(self.selector, Selector::Hosts { .. }) && selected != LOCAL {
+        if self.selector.mapped_host(h).is_some() && selected != LOCAL {
             store::list_peers(&self.db).await.ok()?.into_iter()
                 .find(|p| p.enabled && p.hall_id == selected).map(|p| crate::gateway::hall_key(&p.hall_id))
         } else { Some(selected) }
@@ -231,12 +235,12 @@ async fn selected_identity(st: &WebState, branch: &str, headers: &HeaderMap) -> 
     };
     let management = match &st.selector {
         Selector::Subdomain { base } => format!("{}://{base}/_hall/", if secure(headers) { "https" } else { "http" }),
-        Selector::Hosts { halls } => halls.iter().find(|(_, id)| id.as_str() == LOCAL)
+        Selector::Hosts { halls } if st.selector.mapped_host(headers).is_some() => halls.iter().find(|(_, id)| id.as_str() == LOCAL)
             .map(|(host, _)| format!("{}/_hall/", browser_origin(host, headers)))?,
-        Selector::Cookie => "/_hall/".into(),
+        Selector::Cookie | Selector::Hosts { .. } => "/_hall/".into(),
     };
     Some(json!({ "hallId": id, "name": name, "number": display_number(&id, local), "online": online,
-        "isolated": !matches!(st.selector, Selector::Cookie), "managementUrl": management }))
+        "isolated": matches!(st.selector, Selector::Subdomain { .. }) || st.selector.mapped_host(headers).is_some(), "managementUrl": management }))
 }
 
 async fn codeg_identity(State(st): State<Arc<WebState>>, headers: HeaderMap) -> Response {
@@ -349,7 +353,10 @@ async fn open(State(st): State<Arc<WebState>>, headers: HeaderMap, Json(v): Json
     if !local && !registered(&st, &branch).await {
         return no(StatusCode::NOT_FOUND, "没有这个分堂");
     }
-    if let Selector::Hosts { halls } = &st.selector {
+    if let Some(halls) = match &st.selector {
+        Selector::Hosts { halls } if st.selector.mapped_host(&headers).is_some() => Some(halls),
+        _ => None,
+    } {
         let id = if local { LOCAL.to_owned() } else {
             match store::list_peers(&st.db).await.ok().and_then(|p| p.into_iter().find(|p| p.enabled && p.name == branch)) {
                 Some(peer) => peer.hall_id,

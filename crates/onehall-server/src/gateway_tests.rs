@@ -335,7 +335,9 @@ async fn explicit_hosts_bind_registered_ids_and_never_fall_back_to_a_shared_cook
     let local: Value = request("/_hall/gateway/identity", "hq.hall.example.com").send().await.unwrap().json().await.unwrap();
     assert_eq!(local["name"], "hq");
     assert_ne!(local["hallId"], first["hallId"]);
-    assert_eq!(request("/_hall/gateway/identity", "unknown.hall.example.com").send().await.unwrap().status(), 404);
+    let legacy: Value = request("/_hall/gateway/identity", "127.0.0.1:7420").send().await.unwrap().json().await.unwrap();
+    assert_eq!(legacy["hallId"], local["hallId"]);
+    assert_eq!(legacy["isolated"], false);
     let open: Value = client().post(format!("http://{}/_hall/gateway/open", w.hq))
         .header("host", "hq.hall.example.com").header("x-forwarded-proto", "https").header("cookie", &cookie)
         .json(&json!({ "branch": "IntelMac renamed" })).send().await.unwrap().json().await.unwrap();
