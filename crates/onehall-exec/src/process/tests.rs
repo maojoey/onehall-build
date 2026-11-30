@@ -25,6 +25,13 @@ async fn isolation_group_kill_stops_the_whole_tree_and_spares_others() {
     assert!(group.populated().unwrap());
     group.cancel().unwrap();
     tokio::time::timeout(Duration::from_secs(5), child.wait()).await.unwrap().unwrap();
+    // The signal reaches the descendant a moment after the leader is reaped.
+    for _ in 0..100 {
+        if !group.any_alive() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     assert!(!group.any_alive(), "the descendant must be gone with its leader");
     assert!(control.try_wait().unwrap().is_none(), "an unrelated process survives");
     control.kill().await.unwrap();
