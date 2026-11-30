@@ -90,14 +90,14 @@ fn copy_tree(from: &Path, to: &Path, skip: &[&str], top: bool) -> std::io::Resul
     Ok(n)
 }
 
-async fn open(path: &Path, writable: bool) -> Result<DatabaseConnection, String> {
+pub(crate) async fn open(path: &Path, writable: bool) -> Result<DatabaseConnection, String> {
     let u = url::Url::from_file_path(path).map_err(|_| format!("bad path {}", path.display()))?;
     let mut o = ConnectOptions::new(format!("sqlite://{}?mode={}", u.path(), if writable { "rw" } else { "ro" }));
     o.max_connections(1).sqlx_logging(false);
     Database::connect(o).await.map_err(|e| format!("cannot open {}: {e}", path.display()))
 }
 
-async fn scalar(db: &DatabaseConnection, sql: &str) -> Result<String, String> {
+pub(crate) async fn scalar(db: &DatabaseConnection, sql: &str) -> Result<String, String> {
     let row = db.query_one(Statement::from_string(DbBackend::Sqlite, sql.to_owned())).await.map_err(|e| e.to_string())?;
     let row = row.ok_or("no row")?;
     row.try_get_by_index::<String>(0).or_else(|_| row.try_get_by_index::<i64>(0).map(|n| n.to_string())).map_err(|e| e.to_string())
