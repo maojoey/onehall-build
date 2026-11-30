@@ -46,7 +46,8 @@ pub fn systemd_unit(l: &Layout) -> String {
     format!(
         "[Unit]\nDescription=OneHall hall ({})\nAfter=network-online.target\nStartLimitIntervalSec=0\n\n[Service]\nType=simple\nWorkingDirectory={}\nExecStart={} service run --root {}\nRestart=on-failure\nRestartSec=5\nDelegate=yes\n\n[Install]\nWantedBy=default.target\n",
         l.root.display(),
-        systemd_quote(&l.root),
+        // WorkingDirectory takes the raw path: older systemd rejects quotes there.
+        l.root.to_string_lossy().replace('%', "%%"),
         systemd_quote(&l.exe("onehall")),
         systemd_quote(&l.root),
     )
