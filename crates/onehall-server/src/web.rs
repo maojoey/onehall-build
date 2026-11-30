@@ -139,6 +139,8 @@ pub fn routes(st: Arc<WebState>) -> Router {
         .route_layer(axum::middleware::from_fn_with_state(st.clone(), require_session));
     Router::new()
         .route("/_hall/version", get(|| async { json_reply(StatusCode::OK, json!({ "version": env!("CARGO_PKG_VERSION") })) }))
+        .route("/_hall/auth/login_info", get(local_login_info))
+        .route("/_hall/auth/login_info/{branch_id}", get(branch_login_info))
         .route("/_hall/auth/login", post(login))
         .route("/_hall/auth/logout", post(logout))
         .merge(guarded)
@@ -163,6 +165,33 @@ async fn require_session(State(st): State<Arc<WebState>>, req: Request, next: Ne
 }
 
 // ------------------------------------------------------------------- login
+
+fn login_info(name: &str, hall_id: &str, local: bool) -> Response {
+    let numbers: std::collections::HashMap<String, String> = std::env::var("ONEHALL_DISPLAY_NUMBERS")
+        .ok()
+        .and_then(|value| serde_json::from_str(&value).ok())
+        .unwrap_or_default();
+    let number = numbers.get(hall_id).or_else(|| if local { numbers.get("self") } else { None });
+    json_reply(StatusCode::OK, json!({ "name": name, "number": number }))
+}
+
+async fn local_login_info(State(st): State<Arc<WebState>>) -> Response {
+    match store::identity(&st.db).await {
+        Ok(Some(me)) => login_info(&me.name, &me.hall_id, true),
+        Ok(None) => no(StatusCode::NOT_FOUND, "尚未登记本堂"),
+        Err(_) => no(StatusCode::INTERNAL_SERVER_ERROR, "暂时无法读取本堂"),
+    }
+}
+
+async fn branch_login_info(State(st): State<Arc<WebState>>, Path(branch_id): Path<String>) -> Response {
+    match store::list_peers(&st.db).await {
+        Ok(peers) => match peers.into_iter().find(|p| p.enabled && p.hall_id == branch_id) {
+            Some(peer) => login_info(&peer.name, &peer.hall_id, false),
+            None => no(StatusCode::NOT_FOUND, "分堂不存在或已停用"),
+        },
+        Err(_) => no(StatusCode::INTERNAL_SERVER_ERROR, "暂时无法读取分堂目录"),
+    }
+}
 
 async fn login(State(st): State<Arc<WebState>>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
     if !same_origin(&headers) {

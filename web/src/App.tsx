@@ -26,6 +26,14 @@ export function Login({ done }: { done: () => void }) {
   const [pw, setPw] = useState("")
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [identity, setIdentity] = useState<{ name: string; number: string | null } | null>(null)
+  useEffect(() => {
+    let current = true
+    api.loginInfo(branchIdFromPath()).then((value) => {
+      if (current && value?.name) setIdentity(value)
+    }).catch(() => undefined)
+    return () => { current = false }
+  }, [])
   return (
     <div className="login-wrap">
       <form
@@ -44,7 +52,9 @@ export function Login({ done }: { done: () => void }) {
         }}
       >
         <div className="brand">
-          <span className="logo">堂</span>一堂
+          <span className="logo">堂</span>{identity ? (
+            <span>{identity.number ? `${identity.number} · ${identity.name}` : identity.name}</span>
+          ) : "一堂"}
         </div>
         <p className="sub">输入口令进入控制台。</p>
         <Field label="口令">

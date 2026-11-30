@@ -63,6 +63,11 @@ export const call = <T = unknown>(
 
 export const login = (password: string) =>
   send("POST", "/_hall/auth/login", { password })
+export const loginInfo = (branchId: string | null) =>
+  send<{ name: string; number: string | null }>(
+    "GET",
+    branchId ? `/_hall/auth/login_info/${encodeURIComponent(branchId)}` : "/_hall/auth/login_info"
+  )
 export const logout = () => send("POST", "/_hall/auth/logout", {})
 export const me = () => send<Me>("GET", "/_hall/auth/me")
 export const branches = () => send<Branches>("GET", "/_hall/gateway/branches")

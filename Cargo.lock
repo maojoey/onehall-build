@@ -1738,7 +1738,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "onehall-cli"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -1762,7 +1762,7 @@ dependencies = [
 
 [[package]]
 name = "onehall-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "axum",
@@ -1797,7 +1797,7 @@ dependencies = [
 
 [[package]]
 name = "onehall-exec"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "axum-test",
@@ -1820,7 +1820,7 @@ dependencies = [
 
 [[package]]
 name = "onehall-mcp"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "reqwest",
  "serde_json",
@@ -1829,7 +1829,7 @@ dependencies = [
 
 [[package]]
 name = "onehall-server"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "axum",
@@ -1859,7 +1859,7 @@ dependencies = [
 
 [[package]]
 name = "onehall-store"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "async-trait",
  "chrono",

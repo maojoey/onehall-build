@@ -33,6 +33,17 @@ describe("api paths", () => {
 })
 
 describe("login", () => {
+  it("shows the number and name of the branch in a bookmarked login page", async () => {
+    window.history.replaceState(null, "", "/_hall/b/registered-id/")
+    serve((path) => {
+      if (path === "/_hall/auth/me") return signedOut()
+      if (path === "/_hall/auth/login_info/registered-id") return { name: "MacBook Pro", number: "03" }
+      return new Response(null, { status: 404 })
+    })
+    render(<App />)
+    expect(await screen.findByText("03 · MacBook Pro")).toBeInTheDocument()
+  })
+
   it("shows the login form when there is no session, and enters after login", async () => {
     let signedIn = false
     serve((p) => {
