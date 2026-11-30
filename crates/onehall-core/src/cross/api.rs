@@ -57,18 +57,29 @@ impl Engine {
         let mut halls: Vec<Value> = vec![json!({"name": me.name, "self": true, "online": true})];
         if me.role == "hq" {
             for p in store::list_peers(&self.db).await?.into_iter().filter(|p| p.enabled) {
-                halls.push(json!({"name": p.name, "self": false, "online": online.contains(&p.name)}));
+                halls.push(json!({"hallId": p.hall_id, "name": p.name, "self": false, "online": online.contains(&p.name)}));
             }
         } else {
             // A branch learns the rest from the headquarters.
             match self.query(HQ_ALIAS, "halls").await {
                 Ok(v) => {
                     if let Some(name) = v["name"].as_str() {
-                        halls.push(json!({"name": name, "alias": HQ_ALIAS, "self": false, "online": true, "role": "hq"}));
+                        halls.push(json!({"hallId": v["hallId"], "name": name, "alias": HQ_ALIAS, "self": false, "online": true, "role": "hq"}));
                     }
-                    for h in v["halls"].as_array().cloned().unwrap_or_default() {
-                        if let Some(n) = h.as_str().filter(|n| *n != me.name) {
-                            halls.push(json!({"name": n, "self": false, "online": true}));
+                    if let Some(peers) = v["peers"].as_array() {
+                        let link = store::load_link(&self.db).await?;
+                        for peer in peers {
+                            let Some(name) = peer["name"].as_str() else { continue };
+                            let Some(id) = peer["hallId"].as_str() else { continue };
+                            if link.as_ref().is_some_and(|link| link.hall_id == id) || name == me.name {
+                                continue;
+                            }
+                            halls.push(json!({"hallId": id, "name": name, "self": false, "online": true}));
+                        }
+                    } else if let Some(names) = v["halls"].as_array() {
+                        // Older headquarters advertise only names.
+                        for name in names.iter().filter_map(Value::as_str).filter(|name| *name != me.name) {
+                            halls.push(json!({"name": name, "self": false, "online": true}));
                         }
                     }
                 }

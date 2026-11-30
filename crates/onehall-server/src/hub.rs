@@ -371,6 +371,7 @@ impl Hub {
             }
         });
         self.link_up();
+        let mut first_frame = true;
         while let Some(Ok(msg)) = stream.next().await {
             let parsed = match msg {
                 M::Text(t) => serde_json::from_str::<Wire>(t.as_str()).ok(),
@@ -380,8 +381,27 @@ impl Hub {
             };
             let Some(w) = parsed else { continue };
             if let Frame::Hello { name } = &w.frame {
+                if !first_frame {
+                    continue;
+                }
                 *self.hq_name.lock().unwrap() = Some(name.clone());
+                // The relay queues this greeting before exposing the connection
+                // to peers. Its recipient is this branch's registered name.
+                if let (Ok(Some(current)), Ok(Some(me))) = (
+                    store::load_link(&self.db).await,
+                    store::identity(&self.db).await,
+                ) {
+                    if current.enabled && current.hall_id == link.hall_id
+                        && current.hq_url == link.hq_url && current.secret == link.secret
+                        && me.role == "branch" && me.name != w.to
+                    {
+                        if let Err(error) = store::set_identity(&self.db, &w.to, "branch").await {
+                            tracing::warn!("branch could not adopt registered name: {}", error.message);
+                        }
+                    }
+                }
             }
+            first_frame = false;
             if w.frame.is_gateway() {
                 // Only the headquarters may ask a branch for web traffic.
                 let from_hq = self.hq_name.lock().unwrap().as_deref() == Some(w.from.as_str());

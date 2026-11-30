@@ -510,3 +510,28 @@ async fn a_file_survives_the_relay_being_cut_twice_and_arrives_whole() {
     assert_eq!(format!("{:x}", Sha256::digest(std::fs::read(path).unwrap())), sha);
     assert!(cuts[1] > cuts[0], "the second cut came later in the file: {cuts:?}");
 }
+
+#[tokio::test]
+async fn the_linked_branch_keeps_its_id_and_adopts_the_headquarters_rename() {
+    let hq = hq().await;
+    let (peer_id, secret) = store::register_peer(&hq.db, "br").await.unwrap();
+    let (branch_db, identity) = db("br", "branch").await;
+    store::save_link(&branch_db, &hq.url, &peer_id, &secret).await.unwrap();
+    let branch = Hub::with_retry(branch_db.clone(), Duration::from_millis(40));
+    branch.spawn_client();
+    until("old name connects", || hq.hub.conn_id("br").is_some()).await;
+
+    store::rename_peer(&hq.db, &peer_id, "renamed").await.unwrap();
+    hq.hub.kick("br");
+    until("new name reconnects", || hq.hub.conn_id("renamed").is_some()).await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let me = store::identity(&branch_db).await.unwrap().unwrap();
+            assert_eq!(me.hall_id, identity);
+            if me.name == "renamed" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.expect("branch should adopt the registered name");
+}

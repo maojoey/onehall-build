@@ -105,7 +105,18 @@ async fn owner_op(
     let db = &c.db;
     match op.as_str() {
         "identity" => out(store::identity(db).await?),
-        "set_identity" => out(store::set_identity(db, &d(&v, "name"), &d(&v, "role")).await?),
+        "set_identity" => {
+            let name = d(&v, "name");
+            let role = d(&v, "role");
+            if store::load_link(db).await?.is_some_and(|link| link.enabled)
+                && store::identity(db).await?.is_some_and(|me| {
+                    me.role == "branch" && (me.name != name || me.role != role)
+                })
+            {
+                return Err(invalid("已接入的分堂请在总堂改名"));
+            }
+            out(store::set_identity(db, &name, &role).await?)
+        }
         "peers" => out(store::list_peers(db).await?),
         "register_peer" => {
             let (id, secret) = store::register_peer(db, &d(&v, "name")).await?;

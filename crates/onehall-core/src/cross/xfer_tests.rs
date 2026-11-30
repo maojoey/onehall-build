@@ -570,3 +570,15 @@ async fn a_late_write_from_a_dropped_request_cannot_shift_the_new_one() {
     ups.complete(&id).await.ok().unwrap();
     assert_eq!(std::fs::read(ups.resolve(&id).await.unwrap().path).unwrap(), data);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hall_directory_excludes_the_local_branch_by_its_registered_id() {
+    let (hq, branch) = xpair(small()).await;
+    let (hall_id, secret) = store::register_peer(&hq.db, "br").await.unwrap();
+    store::save_link(&branch.db, "ws://127.0.0.1:47700/relay/ws", &hall_id, &secret).await.unwrap();
+    store::set_identity(&branch.db, "IntelMac", "branch").await.unwrap();
+
+    let halls = branch.engine.halls().await.unwrap();
+    let names: Vec<_> = halls.as_array().unwrap().iter().filter_map(|hall| hall["name"].as_str()).collect();
+    assert_eq!(names, ["IntelMac", "hq"]);
+}

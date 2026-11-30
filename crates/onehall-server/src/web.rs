@@ -144,6 +144,8 @@ pub fn routes(st: Arc<WebState>) -> Router {
         .merge(guarded)
         .route("/_hall", get(|| async { Redirect::permanent("/_hall/") }))
         .route("/_hall/", get(spa_index))
+        .route("/_hall/b/{branch}", get(spa_index))
+        .route("/_hall/b/{branch}/", get(spa_index))
         .route("/_hall/{*path}", get(spa_file))
         .route("/", get(|| async { Redirect::temporary("/_hall/") }))
         .with_state(st)

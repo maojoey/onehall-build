@@ -20,7 +20,10 @@ function serve(h: Handler) {
 }
 const signedOut = () => new Response('{"message":"请先登录"}', { status: 401 })
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  window.history.replaceState(null, "", "/")
+})
 
 describe("api paths", () => {
   it("goes to this hall or through the head hall to a branch", () => {
@@ -91,6 +94,22 @@ describe("signed in", () => {
     render(<App />)
     await userEvent.click(await screen.findByRole("button", { name: /北京/ }))
     await waitFor(() => expect(calls.some((c) => c.path === "/_hall/b/%E5%8C%97%E4%BA%AC/api/hall_list_members")).toBe(true))
+    expect(window.location.pathname).toBe("/_hall/b/a/")
+  })
+
+  it("opens a branch by its stable id after a rename", async () => {
+    window.history.replaceState(null, "", "/_hall/b/a/")
+    const calls = serve((p) => {
+      if (p === "/_hall/auth/me") return { hall: null, branch: null }
+      if (p === "/_hall/gateway/branches") return {
+        ...branches,
+        branches: [{ hallId: "a", name: "新分堂", enabled: true, online: true }],
+      }
+      return []
+    })
+    render(<App />)
+    await waitFor(() => expect(calls.some(({ path }) => path === "/_hall/b/%E6%96%B0%E5%88%86%E5%A0%82/api/hall_list_members")).toBe(true))
+    expect(calls.some(({ path }) => path === "/_hall/api/hall_list_members")).toBe(false)
   })
 
   it("lists a grant with its tier and sends the tier on a new one", async () => {

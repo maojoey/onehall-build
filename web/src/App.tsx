@@ -83,9 +83,19 @@ export function App() {
   return <Shell out={() => setState("out")} />
 }
 
+function branchIdFromPath() {
+  const match = /^\/_hall\/b\/([^/]+)\/?$/.exec(window.location.pathname)
+  if (!match) return null
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    return null
+  }
+}
+
 function Shell({ out }: { out: () => void }) {
   const [list, setList] = useState<api.Branches | null>(null)
-  const [hall, setHall] = useState<string | null>(null)
+  const [hallId, setHallId] = useState(branchIdFromPath)
   const [page, setPage] = useState<Page>("members")
   const [err, setErr] = useState<string | null>(null)
   const [menu, setMenu] = useState(false)
@@ -98,6 +108,11 @@ function Shell({ out }: { out: () => void }) {
     const t = setInterval(refresh, 10_000)
     return () => clearInterval(t)
   }, [refresh])
+  useEffect(() => {
+    const sync = () => setHallId(branchIdFromPath())
+    window.addEventListener("popstate", sync)
+    return () => window.removeEventListener("popstate", sync)
+  }, [])
 
   const View = {
     members: Members,
@@ -111,9 +126,14 @@ function Shell({ out }: { out: () => void }) {
   }[page]
 
   const online = (list?.branches ?? []).filter((b) => b.enabled)
+  const selected = online.find((b) => b.hallId === hallId)
+  const hall = selected?.name ?? null
   const curName = hall ?? list?.self?.name ?? "本堂"
-  const pick = (name: string | null) => {
-    setHall(name)
+  const pick = (id: string | null) => {
+    if (id !== hallId) {
+      window.history.pushState(null, "", id ? `/_hall/b/${encodeURIComponent(id)}/` : "/_hall/")
+      setHallId(id)
+    }
     setMenu(false)
   }
 
@@ -137,7 +157,7 @@ function Shell({ out }: { out: () => void }) {
         <div role="group" aria-label="切换堂">
           <div className="side-label">堂</div>
           <div className="halls">
-            <button className={hall === null ? "hall on" : "hall"} onClick={() => pick(null)}>
+            <button className={hallId === null ? "hall on" : "hall"} onClick={() => pick(null)}>
               <span className="dot on" />
               <span className="grow">
                 {list?.self?.name ?? "本堂"} <small>本堂</small>
@@ -146,9 +166,9 @@ function Shell({ out }: { out: () => void }) {
             {online.map((b) => (
               <button
                 key={b.hallId}
-                className={hall === b.name ? "hall on" : "hall"}
+                className={hallId === b.hallId ? "hall on" : "hall"}
                 disabled={!b.online}
-                onClick={() => pick(b.name)}
+                onClick={() => pick(b.hallId)}
               >
                 <span className={b.online ? "dot on" : "dot"} />
                 <span className="grow">{b.name}</span>
@@ -157,7 +177,7 @@ function Shell({ out }: { out: () => void }) {
             ))}
           </div>
         </div>
-        {(hall || list?.localCodeg) && (
+        {(hallId === null ? list?.localCodeg : selected?.online) && (
           <button
             className="sm"
             onClick={async () => {
@@ -205,7 +225,13 @@ function Shell({ out }: { out: () => void }) {
       <main className="content">
         <Err text={err} />
         {/* A new key per hall so nothing from the other hall lingers. */}
-        <View key={hall ?? ""} hall={hall} />
+        {hallId === null || selected?.online ? (
+          <View key={hall ?? ""} hall={hall} />
+        ) : list ? (
+          <p className="sub">{selected ? "分堂离线" : "分堂不存在或已停用"}</p>
+        ) : (
+          <p className="sub">加载中…</p>
+        )}
       </main>
     </div>
   )

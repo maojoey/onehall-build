@@ -535,7 +535,12 @@ impl Engine {
             "members" => Ok(json!(self.local_members().await?)),
             "halls" => {
                 let me = self.me().await?;
-                Ok(json!({ "name": me.name, "role": me.role, "halls": self.net.online() }))
+                let online = self.net.online();
+                let peers: Vec<_> = store::list_peers(&self.db).await?.into_iter()
+                    .filter(|peer| peer.enabled && online.contains(&peer.name))
+                    .map(|peer| json!({"hallId": peer.hall_id, "name": peer.name}))
+                    .collect();
+                Ok(json!({ "hallId": me.hall_id, "name": me.name, "role": me.role, "halls": online, "peers": peers }))
             }
             _ => Ok(Value::Null),
         }
