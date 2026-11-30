@@ -486,7 +486,7 @@ pub(super) async fn claim_at(
     let row = tx
         .query_one(sql(
             "SELECT item_id,client_id,args FROM hall_pull_item \
-             WHERE branch_id=? AND status='queued' ORDER BY created_at,item_id LIMIT 1",
+             WHERE branch_id=? AND status='queued' ORDER BY created_at,rowid LIMIT 1",
             vec![branch.id().into()],
         ))
         .await
