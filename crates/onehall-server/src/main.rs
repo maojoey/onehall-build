@@ -104,7 +104,7 @@ async fn main() {
     let identity = arg(&mut args, "--hall-name").map(|n| (n, arg(&mut args, "--role").unwrap_or_else(|| "branch".into())));
     let mcp_bin = arg(&mut args, "--mcp-bin").map(PathBuf::from).or_else(|| std::env::var("ONEHALL_MCP_BIN").ok().map(PathBuf::from));
     let branch_domain = arg(&mut args, "--branch-domain");
-    let hosts_file = arg(&mut args, "--browser-hosts");
+    let hosts_file = arg(&mut args, "--browser-hosts").or_else(|| std::env::var("ONEHALL_BROWSER_HOSTS").ok());
     if branch_domain.is_some() && hosts_file.is_some() {
         eprintln!("--branch-domain and --browser-hosts cannot be combined");
         std::process::exit(2);
