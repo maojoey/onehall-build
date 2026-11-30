@@ -576,6 +576,7 @@ mod tests {
     fn unit_quotes_paths_with_spaces() {
         let u = systemd_unit(&Layout::new(PathBuf::from("/home/u/my dir"))).replace("\\\\", "/");
         assert!(u.contains("ExecStart=\"/home/u/my dir/bin/onehall"));
+        assert!(u.contains("WorkingDirectory=/home/u/my dir\n"), "no quotes: older systemd rejects them");
         assert!(u.contains("WantedBy=default.target") && u.contains("Restart=on-failure"));
     }
 
