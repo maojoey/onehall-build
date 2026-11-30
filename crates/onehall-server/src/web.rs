@@ -359,7 +359,8 @@ async fn open(State(st): State<Arc<WebState>>, headers: HeaderMap, Json(v): Json
         let Some((host, _)) = halls.iter().find(|(_, target)| **target == id) else {
             return no(StatusCode::CONFLICT, "这台机器尚未配置独立网页入口");
         };
-        return json_reply(StatusCode::OK, json!({ "ok": true, "url": format!("{}/", browser_origin(host, &headers)) }));
+        // The public site may reserve `/` as the landing page for the hall.
+        return json_reply(StatusCode::OK, json!({ "ok": true, "url": format!("{}/workspace", browser_origin(host, &headers)) }));
     }
     let probe = codeg_http(&st, &branch, "GET", "/", Headers::new(), &[]).await;
     if probe.status >= 500 {

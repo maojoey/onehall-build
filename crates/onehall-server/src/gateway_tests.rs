@@ -339,7 +339,7 @@ async fn explicit_hosts_bind_registered_ids_and_never_fall_back_to_a_shared_cook
     let open: Value = client().post(format!("http://{}/_hall/gateway/open", w.hq))
         .header("host", "hq.hall.example.com").header("x-forwarded-proto", "https").header("cookie", &cookie)
         .json(&json!({ "branch": "IntelMac renamed" })).send().await.unwrap().json().await.unwrap();
-    assert_eq!(open["url"], "https://intel.hall.example.com/");
+    assert_eq!(open["url"], "https://intel.hall.example.com/workspace");
 }
 
 #[tokio::test]
