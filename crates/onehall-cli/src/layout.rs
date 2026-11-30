@@ -25,7 +25,7 @@ pub fn default_root() -> PathBuf {
     if cfg!(target_os = "macos") {
         dirs::home_dir().unwrap_or_default().join("Library/Application Support/OneHall Hall")
     } else if cfg!(windows) {
-        dirs::data_local_dir().unwrap_or_default().join("OneHall")
+        dirs::data_local_dir().unwrap_or_default().join("OneHall Hall")
     } else {
         dirs::data_local_dir().unwrap_or_else(|| dirs::home_dir().unwrap_or_default().join(".local/share")).join("onehall")
     }
