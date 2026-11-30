@@ -379,3 +379,16 @@ async fn own(c: &Cross, origin: &str, v: &Value) -> Result<store::Outbox, HallEr
     }
     Ok(row)
 }
+
+/// Apply the `--hall-name` / `--role` launch flags. They only name a hall
+/// that has no identity yet; a restart must not undo the name a join code gave.
+pub async fn startup_identity(
+    db: &sea_orm::DatabaseConnection,
+    name: &str,
+    role: &str,
+) -> Result<(), onehall_core::error::HallError> {
+    if store::identity(db).await?.is_none() {
+        store::set_identity(db, name, role).await?;
+    }
+    Ok(())
+}

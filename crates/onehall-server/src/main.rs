@@ -29,7 +29,7 @@ mod gateway_tests;
 use onehall_core::{
     api::{authenticated, AppState},
     branches::grant::{spawn_worker, Starter},
-    cross::{engine::Engine, runner::ControllerRunner, store},
+    cross::{engine::Engine, runner::ControllerRunner},
     tasks::runtime::{admission::Gate, Controller},
 };
 use onehall_exec::{acp::client::McpStdio, runtime::{ExecRuntime, McpFactory}};
@@ -140,8 +140,10 @@ async fn run(
     let token = token(&data_dir)?;
 
     // Cross-hall work: identity, link, queue.
+    // The command-line name is only the first identity: once the hall has one
+    // (for instance the name a join code gave it) a restart keeps it.
     if let Some((name, role)) = identity {
-        store::set_identity(&db.conn, &name, &role).await?;
+        cross_api::startup_identity(&db.conn, &name, &role).await?;
     }
     let hub = hub::Hub::new(db.conn.clone());
     let engine = Engine::new(db.conn.clone(), ControllerRunner::new(control.clone()), hub.clone(), data_dir.clone());

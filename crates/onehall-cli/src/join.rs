@@ -36,7 +36,14 @@ pub async fn join(mut args: Vec<String>) -> i32 {
         let cfg = l.config()?;
         let r = owner_call(&l, &cfg, "join", json!({"code": code, "tier": tier})).await?;
         let hq = r["hq"].as_str().unwrap_or("").to_owned();
-        println!("joined headquarters {hq} as {}", r["name"].as_str().unwrap_or(""));
+        let me = r["name"].as_str().unwrap_or("").to_owned();
+        println!("joined headquarters {hq} as {me}");
+        // Keep service.json in step with the name the code gave.
+        let mut cfg = cfg.clone();
+        if !me.is_empty() && cfg.name != me {
+            cfg.name = me;
+            l.save_config(&cfg)?;
+        }
         // The link is dialled in the background: wait for the headquarters to show online.
         for _ in 0..30 {
             if let Ok(h) = owner_call(&l, &cfg, "halls", json!({})).await {

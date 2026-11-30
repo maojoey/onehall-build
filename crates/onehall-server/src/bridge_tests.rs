@@ -188,3 +188,12 @@ async fn a_branch_joins_from_a_code_and_grants_the_headquarters() {
     let (_, grants) = br.post("/cross/grants", OWNER, json!({})).await;
     assert!(grants.as_array().unwrap().iter().any(|g| g["originHall"] == "总堂" && g["tier"] == "all"));
 }
+
+#[tokio::test]
+async fn a_restart_flag_does_not_undo_a_joined_name() {
+    let db = onehall_store::Database::open_memory().await.unwrap().conn;
+    crate::cross_api::startup_identity(&db, "host-box", "branch").await.unwrap();
+    store::set_identity(&db, "mac", "branch").await.unwrap();
+    crate::cross_api::startup_identity(&db, "host-box", "branch").await.unwrap();
+    assert_eq!(store::identity(&db).await.unwrap().unwrap().name, "mac");
+}
