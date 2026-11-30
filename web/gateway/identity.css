@@ -1,0 +1,44 @@
+/* Keep the strip outside Codeg's React roots and reserve its viewport space. */
+html[data-onehall-identity] {
+  --onehall-bar-height: 36px;
+  box-sizing: border-box;
+  height: 100%;
+  padding-top: var(--onehall-bar-height);
+}
+html[data-onehall-identity] body { margin: 0; height: 100%; }
+html[data-onehall-identity] :is(.h-screen, .h-dvh) { height: calc(100dvh - var(--onehall-bar-height)) !important; }
+html[data-onehall-identity] :is(.min-h-screen, .min-h-dvh) { min-height: calc(100dvh - var(--onehall-bar-height)) !important; }
+#onehall-identity-bar {
+  all: initial;
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 2147483647;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--onehall-color, #1e40af);
+  color: white;
+  font: 12px/24px system-ui, sans-serif;
+  color-scheme: only light;
+}
+#onehall-identity-bar strong { font: 700 13px/24px system-ui, sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#onehall-identity-bar span { font: inherit; white-space: nowrap; }
+#onehall-identity-bar a { color: white; font: inherit; text-decoration: underline; white-space: nowrap; margin-left: auto; }
+#onehall-identity-bar a:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+#onehall-identity-bar[data-warning="true"] span[role="status"] { font-weight: 750; }
+#onehall-identity-shield {
+  position: fixed;
+  inset: var(--onehall-bar-height, 36px) 0 0;
+  z-index: 2147483646;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: #881337;
+  background: #fff1f2;
+  font: 600 16px/1.8 system-ui, sans-serif;
+}
+@media (max-width: 700px) { #onehall-identity-bar .onehall-isolation { display: none; } }
+@media (max-width: 400px) { #onehall-identity-bar { gap: 8px; padding-inline: 8px; } #onehall-identity-bar span[role="status"] { display: none; } }

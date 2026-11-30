@@ -9,6 +9,7 @@ import { Exchange } from "./exchange"
 import { Members } from "./members"
 import { Tasks } from "./tasks"
 import { Err, Field, message } from "./ui"
+import { codegReturn } from "./navigation"
 
 const PAGES = [
   ["members", "成员", Users],
@@ -80,7 +81,11 @@ export function App() {
   const check = useCallback(
     () =>
       api.me().then(
-        () => setState("in"),
+        () => {
+          const resume = codegReturn(window.location.search, window.location.origin)
+          if (resume) window.location.replace(resume)
+          else setState("in")
+        },
         () => setState("out")
       ),
     []

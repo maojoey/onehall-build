@@ -56,7 +56,16 @@ async fn fake_codeg(seen: Arc<Seen>) -> String {
                 if !token_ok(&h) {
                     return (StatusCode::UNAUTHORIZED, "no token").into_response();
                 }
+                if h.contains_key(header::IF_NONE_MATCH) || h.contains_key(header::IF_MODIFIED_SINCE) {
+                    return StatusCode::NOT_MODIFIED.into_response();
+                }
                 ([(header::SET_COOKIE, "evil=1; Path=/"), (header::CONTENT_TYPE, "text/html")], "<h1>codeg home</h1>").into_response()
+            }),
+        )
+        .route(
+            "/workspace",
+            get(|| async {
+                ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], r#"<!doctype html><html><head><title>Project A - Codeg</title><style>body{font:16px system-ui}main{height:100vh;box-sizing:border-box;display:flex;flex-direction:column;padding:20px;gap:16px}textarea{flex:1}footer{padding:10px;border:1px solid #aaa}@media(prefers-color-scheme:dark){body{background:#151515;color:#eee}textarea{background:#252525;color:#eee}}</style></head><body><main class="h-screen"><h1>Codeg gateway test</h1><button onclick="history.pushState(null,'','/workspace?project=B');document.title='Project B - Codeg'">Switch project</button><textarea aria-label="Draft"></textarea><footer>Bottom controls remain visible</footer></main></body></html>"#)
             }),
         )
         .route(
@@ -164,6 +173,14 @@ async fn world(connect_branch: bool) -> World {
 }
 
 async fn world_with(connect_branch: bool, hq_throttle: Option<u64>) -> World {
+    world_with_selector(connect_branch, hq_throttle, Selector::Cookie).await
+}
+
+async fn world_with_selector(connect_branch: bool, hq_throttle: Option<u64>, selector: Selector) -> World {
+    world_with_selector_for(connect_branch, hq_throttle, |_| selector).await
+}
+
+async fn world_with_selector_for(connect_branch: bool, hq_throttle: Option<u64>, selector: impl FnOnce(String) -> Selector) -> World {
     let seen = Arc::new(Seen::default());
     let codeg_url = fake_codeg(seen.clone()).await;
 
@@ -182,14 +199,15 @@ async fn world_with(connect_branch: bool, hq_throttle: Option<u64>) -> World {
     );
     hq_gw.set_local(own_router("hq", HQ_TOKEN));
     hq_hub.attach_gateway(hq_gw.clone());
+    let (id, secret) = store::register_peer(&hq_db, "br").await.unwrap();
     let state = Arc::new(WebState {
         sessions: Sessions::default(),
         token: HQ_TOKEN.into(),
         gateway: hq_gw,
         hub: hq_hub.clone(),
         db: hq_db.clone(),
-        selector: Selector::Cookie,
-        web_dir: None,
+        selector: selector(id.clone()),
+        web_dir: std::env::var_os("ONEHALL_BROWSER_WEB_DIR").map(std::path::PathBuf::from),
     });
     let app = Router::new()
         .route("/relay/ws", get(relay_ws))
@@ -201,7 +219,6 @@ async fn world_with(connect_branch: bool, hq_throttle: Option<u64>) -> World {
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
     // A branch, dialled in.
-    let (id, secret) = store::register_peer(&hq_db, "br").await.unwrap();
     let bdb = onehall_store::testing::fresh_in_memory_db().await.conn;
     store::set_identity(&bdb, "br", "branch").await.unwrap();
     store::save_link(&bdb, &format!("ws://{hq}/relay/ws"), &id, &secret).await.unwrap();
@@ -228,6 +245,159 @@ async fn world_with(connect_branch: bool, hq_throttle: Option<u64>) -> World {
 
 fn client() -> reqwest::Client {
     reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap()
+}
+
+// If a shared selector cookie can override the hostname, tabs for different
+// machines silently send work to the last machine opened in another tab.
+#[tokio::test]
+async fn codeg_identity_and_requests_follow_each_tabs_host_not_another_tabs_cookie() {
+    let w = world_with_selector(true, None, Selector::Subdomain { base: "hall.example.com".into() }).await;
+    let session = login(&w).await;
+    let cookie = format!("{session}; onehall_branch=%40local");
+    let response = client().get(format!("http://{}/", w.hq))
+        .header("host", "br.hall.example.com").header("cookie", &cookie).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.headers().get("cache-control").unwrap(), "no-store");
+    let body = response.text().await.unwrap();
+    assert!(body.contains("id=\"onehall-identity-data\""), "missing the machine identity on the Codeg document");
+    assert!(body.contains("/_hall/gateway/identity.js"));
+    assert!(body.contains("<h1>codeg home</h1>"));
+    assert!(!body.contains(HQ_TOKEN) && !body.contains(BRANCH_TOKEN) && !body.contains(CODEG_TOKEN));
+
+    let identity: Value = client().get(format!("http://{}/_hall/gateway/identity", w.hq))
+        .header("host", "br.hall.example.com").header("cookie", &cookie).send().await.unwrap().json().await.unwrap();
+    let peer = store::list_peers(&w.hq_db).await.unwrap().into_iter().find(|p| p.name == "br").unwrap();
+    assert_eq!(identity["hallId"], peer.hall_id);
+    assert_eq!(identity["name"], "br");
+    assert_eq!(identity["online"], true);
+    assert_eq!(identity["isolated"], true);
+
+    // Another tab changes the shared cookie; the first tab still reaches br.
+    let identity2: Value = client().get(format!("http://{}/_hall/gateway/identity", w.hq))
+        .header("host", "br.hall.example.com").header("cookie", format!("{session}; onehall_branch=elsewhere"))
+        .send().await.unwrap().json().await.unwrap();
+    assert_eq!(identity2["hallId"], identity["hallId"]);
+    let echo: Value = client().post(format!("http://{}/api/echo", w.hq))
+        .header("host", "br.hall.example.com").header("cookie", &cookie).body("branch-only")
+        .send().await.unwrap().json().await.unwrap();
+    assert_eq!(echo, json!({ "echo": "branch-only", "authorized": true }));
+
+    let js = client().get(format!("http://{}/_hall/gateway/identity.js", w.hq))
+        .header("cookie", &session).send().await.unwrap();
+    assert_eq!(js.status(), 200);
+    assert!(js.headers().get("content-type").unwrap().to_str().unwrap().contains("javascript"));
+    assert_eq!(client().get(format!("http://{}/_hall/gateway/identity", w.hq))
+        .header("host", "br.hall.example.com").send().await.unwrap().status(), 401);
+}
+
+#[tokio::test]
+async fn local_codeg_identity_uses_the_local_registered_id_and_name() {
+    let w = world(false).await;
+    let session = login(&w).await;
+    let response = client().get(format!("http://{}/_hall/gateway/identity", w.hq))
+        .header("cookie", format!("{session}; onehall_branch=%40local")).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    let identity: Value = response.json().await.unwrap();
+    assert_eq!(identity["hallId"], store::identity(&w.hq_db).await.unwrap().unwrap().hall_id);
+    assert_eq!(identity["name"], "hq");
+    assert_eq!(identity["isolated"], false);
+}
+
+#[tokio::test]
+async fn explicit_hosts_bind_registered_ids_and_never_fall_back_to_a_shared_cookie() {
+    let w = world_with_selector_for(true, None, |id| Selector::Hosts { halls: [
+        ("hq.hall.example.com".into(), "@local".into()), ("intel.hall.example.com".into(), id),
+    ].into() }).await;
+    let session = login(&w).await;
+    let cookie = format!("{session}; onehall_branch=%40local");
+    let request = |path: &str, host: &str| client().get(format!("http://{}{path}", w.hq)).header("host", host).header("cookie", &cookie);
+    let first: Value = request("/_hall/gateway/identity", "intel.hall.example.com").send().await.unwrap().json().await.unwrap();
+    assert_eq!(first["name"], "br");
+    assert_eq!(first["isolated"], true);
+    let id = first["hallId"].as_str().unwrap();
+    store::rename_peer(&w.hq_db, id, "IntelMac renamed").await.unwrap();
+    let renamed: Value = request("/_hall/gateway/identity", "intel.hall.example.com").send().await.unwrap().json().await.unwrap();
+    assert_eq!(renamed["hallId"], id);
+    assert_eq!(renamed["name"], "IntelMac renamed");
+    // Requests still reach that ID on the existing link even while its old
+    // connection name and the newly registered display name differ.
+    let page = request("/workspace", "intel.hall.example.com").send().await.unwrap();
+    assert_eq!(page.status(), 200);
+    assert!(page.text().await.unwrap().contains("Codeg gateway test"));
+    w._hq_hub.kick("br");
+    for _ in 0..100 {
+        if w._hq_hub.connected().contains(&"IntelMac renamed".into()) { break; }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let page = request("/workspace", "intel.hall.example.com").send().await.unwrap();
+    assert_eq!(page.status(), 200);
+    assert!(page.text().await.unwrap().contains("Codeg gateway test"));
+    let local: Value = request("/_hall/gateway/identity", "hq.hall.example.com").send().await.unwrap().json().await.unwrap();
+    assert_eq!(local["name"], "hq");
+    assert_ne!(local["hallId"], first["hallId"]);
+    assert_eq!(request("/_hall/gateway/identity", "unknown.hall.example.com").send().await.unwrap().status(), 404);
+    let open: Value = client().post(format!("http://{}/_hall/gateway/open", w.hq))
+        .header("host", "hq.hall.example.com").header("x-forwarded-proto", "https").header("cookie", &cookie)
+        .json(&json!({ "branch": "IntelMac renamed" })).send().await.unwrap().json().await.unwrap();
+    assert_eq!(open["url"], "https://intel.hall.example.com/");
+}
+
+#[tokio::test]
+async fn cached_codeg_navigation_is_refetched_and_first_login_keeps_the_deep_link() {
+    let w = world_with_selector(false, None, Selector::Hosts { halls: [("hq.hall.example.com".into(), "@local".into())].into() }).await;
+    let url = format!("http://{}/workspace?session=abc", w.hq);
+    let out = client().get(&url).header("host", "hq.hall.example.com").send().await.unwrap();
+    assert_eq!(out.status(), 307);
+    assert_eq!(out.headers().get("location").unwrap(), "/_hall/?returnTo=%2Fworkspace%3Fsession%3Dabc");
+    let session = login(&w).await;
+    let response = client().get(format!("http://{}/", w.hq)).header("host", "hq.hall.example.com")
+        .header("cookie", session).header("accept", "text/html").header("if-none-match", "old-codeg-page")
+        .header("if-modified-since", "Mon, 01 Jan 2024 00:00:00 GMT").send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert!(response.text().await.unwrap().contains("onehall-identity-data"));
+}
+
+#[test]
+fn browser_host_configuration_rejects_urls_invalid_names_and_missing_headquarters() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("hosts.json");
+    for bad in [json!({}), json!({ "hq.example": "@local", "https://bad.example": "id" }),
+        json!({ "hq.example": "@local", "good.example": "" }), json!({ "branch.example": "id" }),
+        json!({ "hq.example": "@local", "other.example": "@local" })] {
+        std::fs::write(&path, bad.to_string()).unwrap();
+        assert!(web::browser_hosts(&path).is_err());
+    }
+    std::fs::write(&path, json!({ "hq.example": "@local", "intel.example": "stable-id" }).to_string()).unwrap();
+    assert!(web::browser_hosts(&path).is_ok());
+}
+
+/// Manual browser check: private test databases, loopback ports, fake Codeg,
+/// no model calls. Write STOP into the fixture directory to close all sockets.
+#[tokio::test]
+#[ignore = "manual browser fixture; ONEHALL_BROWSER_FIXTURE must name a fresh private directory"]
+async fn browser_identity_fixture() {
+    let dir = std::path::PathBuf::from(std::env::var("ONEHALL_BROWSER_FIXTURE").expect("fixture directory"));
+    assert!(!dir.exists());
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut worlds = Vec::new();
+    let mut entries = Vec::new();
+    let mut numbers = serde_json::Map::new();
+    for (number, name) in [("00", "威武霸气堂"), ("01", "IntelMac"), ("02", "Windows"), ("03", "MacBookPro")] {
+        let host = format!("hall{number}.localhost");
+        let w = world_with_selector(false, None, Selector::Hosts { halls: [(host.clone(), "@local".into())].into() }).await;
+        store::set_identity(&w.hq_db, name, "hq").await.unwrap();
+        let me = store::identity(&w.hq_db).await.unwrap().unwrap();
+        numbers.insert(me.hall_id, json!(number));
+        entries.push(json!({ "url": format!("http://{}", w.hq.replace("127.0.0.1", &host)), "name": name, "number": number }));
+        worlds.push(w);
+    }
+    std::env::set_var("ONEHALL_DISPLAY_NUMBERS", Value::Object(numbers).to_string());
+    std::fs::write(dir.join("halls.json"), serde_json::to_vec(&entries).unwrap()).unwrap();
+    for _ in 0..600 {
+        if dir.join("STOP").exists() { break; }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    drop(worlds);
 }
 
 /// Logs in; returns the `Cookie` header value.
@@ -393,7 +563,7 @@ async fn entering_a_branchs_codeg_proxies_the_same_paths_and_keeps_the_token_on_
     assert!(!headers.contains(CODEG_TOKEN), "no token in headers: {headers}");
     assert!(page.headers().get("set-cookie").is_none(), "upstream cookies must not reach the browser");
     let body = page.text().await.unwrap();
-    assert_eq!(body, "<h1>codeg home</h1>");
+    assert!(body.contains("<h1>codeg home</h1>"));
 
     // Codeg's `/api` is Codeg's, not the headquarters', while inside.
     let echo = client().post(url("/api/echo")).header("cookie", &both).body("payload").send().await.unwrap();
@@ -547,7 +717,7 @@ async fn the_headquarters_own_codeg_is_entered_the_same_way_without_the_relay() 
     let page = client().get(url("/")).header("cookie", &both).send().await.unwrap();
     assert_eq!(page.status(), 200);
     assert!(!format!("{:?}", page.headers()).contains(CODEG_TOKEN));
-    assert_eq!(page.text().await.unwrap(), "<h1>codeg home</h1>");
+    assert!(page.text().await.unwrap().contains("<h1>codeg home</h1>"));
     let echo = client().post(url("/api/echo")).header("cookie", &both).body("payload").send().await.unwrap().text().await.unwrap();
     assert!(echo.contains("payload") && echo.contains("\"authorized\":true"), "{echo}");
     assert!(w.seen.cookies.lock().unwrap().iter().all(|c| c.is_empty()));

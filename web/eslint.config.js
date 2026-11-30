@@ -7,6 +7,7 @@ export default ts.config(
   { ignores: ["dist", "node_modules"] },
   js.configs.recommended,
   ...ts.configs.recommended,
+  { files: ["gateway/*.js"], languageOptions: { globals: globals.browser } },
   {
     files: ["**/*.{ts,tsx}"],
     languageOptions: { globals: { ...globals.browser } },

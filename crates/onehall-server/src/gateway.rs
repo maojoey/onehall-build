@@ -43,6 +43,10 @@ const STREAM_HEADERS_DOWN: [&str; 9] =
 /// The name the cookie carries for "this hall's own Codeg" (a peer cannot
 /// have it: it is not a name the relay hands out for a branch).
 pub const LOCAL: &str = "@local";
+// Display names cannot contain control characters, so this internal key can
+// never collide with an existing name-based route. It is not sent on the wire.
+pub const HALL_ID_PREFIX: &str = "\0hall-id:";
+pub fn hall_key(id: &str) -> String { format!("{HALL_ID_PREFIX}{id}") }
 
 #[derive(Clone)]
 pub struct Codeg {
@@ -252,7 +256,18 @@ impl Gateway {
     }
 
     /// A frame from a branch (already stamped by the link): an answer.
-    pub fn on_branch_frame(self: &Arc<Self>, from: &str, frame: Frame, payload: Vec<u8>) {
+    pub fn on_branch_frame(self: &Arc<Self>, from: &str, from_id: &str, frame: Frame, payload: Vec<u8>) {
+        // Name-based routes are kept for older management callers. Browser
+        // host bindings use the authenticated connection ID even during renames.
+        let key = hall_key(from_id);
+        let by_id = match &frame {
+            Frame::HttpRes { rid, .. } => self.waiting.lock().unwrap().get(rid).is_some_and(|e| e.branch == key),
+            Frame::WsOpened { rid, .. } | Frame::WsData { rid, .. } | Frame::WsClose { rid } => self.sockets.lock().unwrap().get(rid).is_some_and(|e| e.branch == key),
+            _ => false,
+        };
+        self.on_branch_frame_for(if by_id { &key } else { from }, frame, payload);
+    }
+    fn on_branch_frame_for(self: &Arc<Self>, from: &str, frame: Frame, payload: Vec<u8>) {
         match frame {
             Frame::HttpRes { rid, status, headers, body_b64 } => {
                 let entry = {
@@ -269,8 +284,11 @@ impl Gateway {
                 self.socket_event(from, &rid, WsEvent::Data { binary, data: B64.decode(data_b64).unwrap_or_default() })
             }
             Frame::WsClose { rid } => {
-                self.socket_event(from, &rid, WsEvent::Close);
-                self.sockets.lock().unwrap().remove(&rid);
+                let entry = {
+                    let mut sockets = self.sockets.lock().unwrap();
+                    if sockets.get(&rid).is_some_and(|e| e.branch == from) { sockets.remove(&rid) } else { None }
+                };
+                if let Some(entry) = entry { let _ = entry.tx.send(WsEvent::Close); }
             }
             Frame::StreamRes { rid, status, headers } => {
                 let head = self.streams.lock().unwrap().get(&rid).filter(|s| s.branch == from).and_then(|s| s.head.lock().unwrap().take());
@@ -752,4 +770,23 @@ fn plain(status: u16, text: &str) -> Response {
         .header("content-type", "text/plain; charset=utf-8")
         .body(Body::from(text.to_owned()))
         .expect("plain response")
+}
+
+#[cfg(test)]
+mod identity_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn another_authenticated_machine_cannot_close_an_id_bound_socket_even_if_it_knows_the_id() {
+        let db = onehall_store::testing::fresh_in_memory_db().await.conn;
+        let gateway = Gateway::new(Hub::new(db), String::new(), None);
+        let (tx, mut rx) = unbounded_channel();
+        gateway.sockets.lock().unwrap().insert("known-rid".into(), Entry { branch: hall_key("machine-a"), tx });
+        gateway.on_branch_frame("same-name", "machine-b", Frame::WsClose { rid: "known-rid".into() }, Vec::new());
+        assert!(gateway.sockets.lock().unwrap().contains_key("known-rid"));
+        assert!(rx.try_recv().is_err());
+        gateway.on_branch_frame("renamed", "machine-a", Frame::WsClose { rid: "known-rid".into() }, Vec::new());
+        assert!(!gateway.sockets.lock().unwrap().contains_key("known-rid"));
+        assert!(matches!(rx.recv().await, Some(WsEvent::Close)));
+    }
 }

@@ -102,7 +102,7 @@ pub struct Hub {
     db: DatabaseConnection,
     engine: OnceLock<Arc<Engine>>,
     /// Headquarters: connected branches by name.
-    conns: Mutex<HashMap<String, (u64, Tx)>>,
+    conns: Mutex<HashMap<String, (u64, String, Tx)>>,
     /// Branch: the open connection to the headquarters.
     uplink: Mutex<Option<(u64, Tx)>>,
     counter: AtomicU64,
@@ -165,6 +165,9 @@ impl Hub {
         v.sort();
         v
     }
+    pub fn connected_id(&self, id: &str) -> bool {
+        self.conns.lock().unwrap().values().any(|(_, peer_id, _)| peer_id == id)
+    }
 
     /// Headquarters: a gateway frame to one connected branch.
     pub async fn to_branch(&self, name: &str, frame: Frame) -> Result<(), HallError> {
@@ -172,9 +175,14 @@ impl Hub {
     }
     pub async fn to_branch_with(&self, name: &str, frame: Frame, payload: Vec<u8>) -> Result<(), HallError> {
         let me = store::identity(&self.db).await?.ok_or_else(|| HallError::configuration_missing("Set this hall's name first"))?;
-        let tx = self.conns.lock().unwrap().get(name).map(|(_, t)| t.clone());
-        let tx = tx.ok_or_else(|| HallError::network("That branch is not connected"))?;
-        let mut w = Wire::new(name, frame).with_payload(payload);
+        let connection = {
+            let conns = self.conns.lock().unwrap();
+            if let Some(id) = name.strip_prefix(crate::gateway::HALL_ID_PREFIX) {
+                conns.iter().find(|(_, (_, peer_id, _))| peer_id == id).map(|(name, (_, _, tx))| (name.clone(), tx.clone()))
+            } else { conns.get(name).map(|(_, _, tx)| (name.to_owned(), tx.clone())) }
+        };
+        let (address, tx) = connection.ok_or_else(|| HallError::network("That branch is not connected"))?;
+        let mut w = Wire::new(address, frame).with_payload(payload);
         w.from = me.name;
         w.from_id = me.hall_id;
         tx.send(&w).map_err(|_| HallError::network("That branch just disconnected"))
@@ -214,7 +222,7 @@ impl Hub {
             // Web traffic goes between the headquarters and one branch only.
             if w.to == hq_name || w.to == onehall_core::cross::engine::HQ_ALIAS {
                 if let Some(g) = self.gateway.get() {
-                    g.on_branch_frame(&w.from, w.frame, w.payload);
+                    g.on_branch_frame(&w.from, &w.from_id, w.frame, w.payload);
                 }
             }
             return Ok(());
@@ -223,7 +231,7 @@ impl Hub {
             self.deliver_local(w);
             return Ok(());
         }
-        let tx = self.conns.lock().unwrap().get(&w.to).map(|(_, t)| t.clone());
+        let tx = self.conns.lock().unwrap().get(&w.to).map(|(_, _, t)| t.clone());
         match tx {
             Some(tx) => tx.send(&w).map_err(|_| HallError::network("That hall just disconnected")),
             None => {
@@ -247,7 +255,7 @@ impl Hub {
                     back.from = hq_name.to_owned();
                     if w.from == hq_name {
                         self.deliver_local(back);
-                    } else if let Some((_, t)) = self.conns.lock().unwrap().get(&w.from) {
+                    } else if let Some((_, _, t)) = self.conns.lock().unwrap().get(&w.from) {
                         let _ = t.send(&back);
                     }
                 }
@@ -274,7 +282,7 @@ impl Hub {
         hello.from_id = hq_id.clone();
         let _ = tx.send(&hello);
         // A newer connection replaces the old one.
-        self.conns.lock().unwrap().insert(name.clone(), (id, tx));
+        self.conns.lock().unwrap().insert(name.clone(), (id, peer_id.clone(), tx));
         let _ = store::audit(&self.db, Audit::admin_for("peer_connected", &name, "")).await;
         self.link_up();
         let mut writer = tokio::spawn(async move {
@@ -316,7 +324,7 @@ impl Hub {
             let mut conns = self.conns.lock().unwrap();
             // Kicked (nobody holds the name) counts as gone too; a newer
             // connection of the same branch is not ours to end.
-            let mine = conns.get(&name).is_none_or(|(cid, _)| *cid == id);
+            let mine = conns.get(&name).is_none_or(|(cid, _, _)| *cid == id);
             if mine {
                 conns.remove(&name);
             }
@@ -325,6 +333,13 @@ impl Hub {
         if gone {
             if let Some(g) = self.gateway.get() {
                 g.branch_gone(&name);
+            }
+        }
+        // A different machine can already own the old display name. That
+        // must not keep the disconnected machine's ID sockets alive.
+        if !self.connected_id(&peer_id) {
+            if let Some(g) = self.gateway.get() {
+                g.branch_gone(&crate::gateway::hall_key(&peer_id));
             }
         }
     }
@@ -479,7 +494,7 @@ pub async fn relay_ws(
 #[cfg(test)]
 impl Hub {
     pub(crate) fn conn_id(&self, name: &str) -> Option<u64> {
-        self.conns.lock().unwrap().get(name).map(|(id, _)| *id)
+        self.conns.lock().unwrap().get(name).map(|(id, _, _)| *id)
     }
     pub(crate) fn uplink_up(&self) -> bool {
         self.uplink.lock().unwrap().is_some()

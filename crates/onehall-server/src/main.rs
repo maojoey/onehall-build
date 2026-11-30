@@ -20,6 +20,7 @@ mod hub;
 mod listen;
 mod session;
 mod web;
+mod web_identity;
 
 #[cfg(test)]
 mod bridge_tests;
@@ -102,10 +103,24 @@ async fn main() {
     let port: u16 = arg(&mut args, "--port").and_then(|p| p.parse().ok()).unwrap_or(47100);
     let identity = arg(&mut args, "--hall-name").map(|n| (n, arg(&mut args, "--role").unwrap_or_else(|| "branch".into())));
     let mcp_bin = arg(&mut args, "--mcp-bin").map(PathBuf::from).or_else(|| std::env::var("ONEHALL_MCP_BIN").ok().map(PathBuf::from));
+    let branch_domain = arg(&mut args, "--branch-domain");
+    let hosts_file = arg(&mut args, "--browser-hosts");
+    if branch_domain.is_some() && hosts_file.is_some() {
+        eprintln!("--branch-domain and --browser-hosts cannot be combined");
+        std::process::exit(2);
+    }
+    let selector = match (hosts_file, branch_domain) {
+        (Some(file), _) => match web::browser_hosts(std::path::Path::new(&file)) {
+            Ok(selector) => selector,
+            Err(message) => { eprintln!("{message}"); std::process::exit(2); }
+        },
+        (_, Some(base)) => web::Selector::Subdomain { base },
+        _ => web::Selector::Cookie,
+    };
     let opts = Options {
         web_dir: arg(&mut args, "--web-dir").map(PathBuf::from).or_else(|| std::env::var("ONEHALL_WEB_DIR").ok().map(PathBuf::from)),
         codeg_url: arg(&mut args, "--codeg-url"),
-        branch_domain: arg(&mut args, "--branch-domain"),
+        selector,
     };
     if let Err(e) = run(data_dir, SocketAddr::new(ip, port), identity, mcp_bin, opts).await {
         eprintln!("onehall-server: {e}");
@@ -118,7 +133,7 @@ struct Options {
     /// The stock Codeg web server beside this branch; its token comes from
     /// `ONEHALL_CODEG_TOKEN` and is never sent to a browser.
     codeg_url: Option<String>,
-    branch_domain: Option<String>,
+    selector: web::Selector,
 }
 
 async fn run(
@@ -208,10 +223,7 @@ async fn run(
         gateway,
         hub: hub.clone(),
         db: dbc,
-        selector: match opts.branch_domain {
-            Some(base) => web::Selector::Subdomain { base },
-            None => web::Selector::Cookie,
-        },
+        selector: opts.selector,
         web_dir: opts.web_dir,
     });
     onehall_core::tasks::runtime::control_api::set_own_address(addr.ip());

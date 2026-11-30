@@ -36,6 +36,9 @@ pub enum Selector {
     Cookie,
     /// `<branch>.<base>` in the `Host` header (wildcard DNS and certificate).
     Subdomain { base: String },
+    /// Explicit existing browser hosts -> stable registered hall IDs. @local
+    /// means the headquarters. A rename never changes an open tab's backend.
+    Hosts { halls: std::collections::BTreeMap<String, String> },
 }
 
 impl Selector {
@@ -50,12 +53,16 @@ impl Selector {
                 let name = host.strip_suffix(&format!(".{}", base.to_ascii_lowercase()))?;
                 (!name.is_empty() && !name.contains('.')).then(|| name.to_owned())
             }
+            Self::Hosts { halls } => {
+                let host = headers.get(header::HOST)?.to_str().ok()?.split(':').next()?.to_ascii_lowercase();
+                halls.get(&host).cloned()
+            }
         }
     }
     /// The cookie domain a login needs so sibling hosts share it.
     fn cookie_domain(&self) -> Option<String> {
         match self {
-            Self::Cookie => None,
+            Self::Cookie | Self::Hosts { .. } => None,
             Self::Subdomain { base } => Some(format!(".{base}")),
         }
     }
@@ -79,6 +86,34 @@ impl WebState {
     pub fn signed_in(&self, h: &HeaderMap) -> bool {
         cookie_value(h, SESSION_COOKIE).is_some_and(|id| self.sessions.valid(&id))
     }
+
+    async fn codeg_branch(&self, h: &HeaderMap) -> Option<String> {
+        let selected = self.selector.branch(h)?;
+        if matches!(self.selector, Selector::Hosts { .. }) && selected != LOCAL {
+            store::list_peers(&self.db).await.ok()?.into_iter()
+                .find(|p| p.enabled && p.hall_id == selected).map(|p| crate::gateway::hall_key(&p.hall_id))
+        } else { Some(selected) }
+    }
+}
+
+pub fn browser_hosts(file: &std::path::Path) -> Result<Selector, &'static str> {
+    let bytes = std::fs::read(file).map_err(|_| "cannot read browser hosts file")?;
+    let halls: std::collections::BTreeMap<String, String> = serde_json::from_slice(&bytes).map_err(|_| "browser hosts must be a JSON object of hostnames to registered hall IDs")?;
+    if halls.is_empty() || halls.iter().any(|(host, id)| {
+        host.is_empty() || host != &host.to_ascii_lowercase() || host.starts_with('.') || host.ends_with('.')
+            || host.split('.').any(|part| part.is_empty() || part.starts_with('-') || part.ends_with('-'))
+            || !host.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'.') || id.trim().is_empty()
+    }) { return Err("invalid browser hostname or registered hall ID"); }
+    if halls.values().filter(|id| id.as_str() == LOCAL).count() != 1 {
+        return Err("browser hosts must name exactly one @local headquarters entry");
+    }
+    Ok(Selector::Hosts { halls })
+}
+
+fn browser_origin(host: &str, headers: &HeaderMap) -> String {
+    let port = headers.get(header::HOST).and_then(|h| h.to_str().ok()).and_then(|h| h.split_once(':'))
+        .and_then(|(_, port)| port.parse::<u16>().ok()).map(|p| format!(":{p}")).unwrap_or_default();
+    format!("{}://{host}{port}", if secure(headers) { "https" } else { "http" })
 }
 
 /// A browser page of another site must not act with this cookie: when the
@@ -127,6 +162,9 @@ fn reply_to_response(r: Reply, no_store: bool) -> Response {
 pub fn routes(st: Arc<WebState>) -> Router {
     let guarded = Router::new()
         .route("/_hall/auth/me", get(me))
+        .route("/_hall/gateway/identity", get(codeg_identity))
+        .route("/_hall/gateway/identity.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], crate::web_identity::SCRIPT) }))
+        .route("/_hall/gateway/identity.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], crate::web_identity::STYLE) }))
         .route("/_hall/gateway/branches", get(branches))
         .route("/_hall/gateway/open", post(open))
         .route("/_hall/gateway/leave", post(leave))
@@ -167,15 +205,58 @@ async fn require_session(State(st): State<Arc<WebState>>, req: Request, next: Ne
 // ------------------------------------------------------------------- login
 
 fn login_info(name: &str, hall_id: &str, local: bool) -> Response {
+    json_reply(StatusCode::OK, json!({ "name": name, "number": display_number(hall_id, local) }))
+}
+
+fn display_number(hall_id: &str, local: bool) -> Option<String> {
     let numbers: std::collections::HashMap<String, String> = std::env::var("ONEHALL_DISPLAY_NUMBERS")
         .ok()
         .and_then(|value| serde_json::from_str(&value).ok())
         .unwrap_or_default();
-    let number = numbers.get(hall_id).or_else(|| if local { numbers.get("self") } else { None });
-    json_reply(StatusCode::OK, json!({ "name": name, "number": number }))
+    numbers.get(hall_id).or_else(|| if local { numbers.get("self") } else { None }).cloned()
 }
 
-async fn local_login_info(State(st): State<Arc<WebState>>) -> Response {
+async fn selected_identity(st: &WebState, branch: &str, headers: &HeaderMap) -> Option<Value> {
+    let local = branch == LOCAL;
+    let (id, name, online) = if local {
+        let me = store::identity(&st.db).await.ok()??;
+        (me.hall_id, me.name, st.gateway.has_codeg())
+    } else {
+        let peer = store::list_peers(&st.db).await.ok()?.into_iter().find(|p| p.enabled && match branch.strip_prefix(crate::gateway::HALL_ID_PREFIX) {
+            Some(id) => p.hall_id == id,
+            None => p.name == branch,
+        })?;
+        let online = st.hub.connected_id(&peer.hall_id);
+        (peer.hall_id, peer.name, online)
+    };
+    let management = match &st.selector {
+        Selector::Subdomain { base } => format!("{}://{base}/_hall/", if secure(headers) { "https" } else { "http" }),
+        Selector::Hosts { halls } => halls.iter().find(|(_, id)| id.as_str() == LOCAL)
+            .map(|(host, _)| format!("{}/_hall/", browser_origin(host, headers)))?,
+        Selector::Cookie => "/_hall/".into(),
+    };
+    Some(json!({ "hallId": id, "name": name, "number": display_number(&id, local), "online": online,
+        "isolated": !matches!(st.selector, Selector::Cookie), "managementUrl": management }))
+}
+
+async fn codeg_identity(State(st): State<Arc<WebState>>, headers: HeaderMap) -> Response {
+    let branch = match st.codeg_branch(&headers).await {
+        Some(branch) => branch,
+        None if matches!(st.selector, Selector::Cookie) && st.selector.branch(&headers).is_none() => LOCAL.into(),
+        None => return no(StatusCode::NOT_FOUND, "当前地址未绑定可用机器"),
+    };
+    match selected_identity(&st, &branch, &headers).await {
+        Some(value) => json_reply(StatusCode::OK, value),
+        None => no(StatusCode::NOT_FOUND, "无法核实当前机器，请返回总堂"),
+    }
+}
+
+async fn local_login_info(State(st): State<Arc<WebState>>, headers: HeaderMap) -> Response {
+    if let Some(branch) = st.codeg_branch(&headers).await {
+        if let Some(identity) = selected_identity(&st, &branch, &headers).await {
+            return json_reply(StatusCode::OK, json!({ "name": identity["name"], "number": identity["number"] }));
+        }
+    }
     match store::identity(&st.db).await {
         Ok(Some(me)) => login_info(&me.name, &me.hall_id, true),
         Ok(None) => no(StatusCode::NOT_FOUND, "尚未登记本堂"),
@@ -268,6 +349,18 @@ async fn open(State(st): State<Arc<WebState>>, headers: HeaderMap, Json(v): Json
     if !local && !registered(&st, &branch).await {
         return no(StatusCode::NOT_FOUND, "没有这个分堂");
     }
+    if let Selector::Hosts { halls } = &st.selector {
+        let id = if local { LOCAL.to_owned() } else {
+            match store::list_peers(&st.db).await.ok().and_then(|p| p.into_iter().find(|p| p.enabled && p.name == branch)) {
+                Some(peer) => peer.hall_id,
+                None => return no(StatusCode::NOT_FOUND, "没有这个分堂"),
+            }
+        };
+        let Some((host, _)) = halls.iter().find(|(_, target)| **target == id) else {
+            return no(StatusCode::CONFLICT, "这台机器尚未配置独立网页入口");
+        };
+        return json_reply(StatusCode::OK, json!({ "ok": true, "url": format!("{}/", browser_origin(host, &headers)) }));
+    }
     let probe = codeg_http(&st, &branch, "GET", "/", Headers::new(), &[]).await;
     if probe.status >= 500 {
         return no(StatusCode::BAD_GATEWAY, &String::from_utf8_lossy(&probe.body));
@@ -356,12 +449,18 @@ pub async fn codeg_gate(State(st): State<Arc<WebState>>, req: Request, next: Nex
     if reserved(req.uri().path()) {
         return next.run(req).await;
     }
-    let Some(branch) = st.selector.branch(req.headers()) else {
-        return next.run(req).await;
-    };
     if !st.signed_in(req.headers()) {
+        let document = req.method() == Method::GET && !req.headers().contains_key(header::UPGRADE)
+            && (req.uri().path() == "/" || req.uri().path() == "/workspace" || req.headers().get(header::ACCEPT).and_then(|h| h.to_str().ok()).is_some_and(|h| h.contains("text/html")));
+        if document && st.selector.branch(req.headers()).is_some() {
+            let path = req.uri().path_and_query().map(|u| u.as_str()).unwrap_or("/");
+            return Redirect::temporary(&format!("/_hall/?returnTo={}", urlencoding::encode(path))).into_response();
+        }
         return next.run(req).await;
     }
+    let Some(branch) = st.codeg_branch(req.headers()).await else {
+        return next.run(req).await;
+    };
     let method = req.method().clone();
     if method != Method::GET && method != Method::HEAD && !same_origin(req.headers()) {
         return no(StatusCode::FORBIDDEN, "跨站请求被拒绝");
@@ -385,11 +484,27 @@ pub async fn codeg_gate(State(st): State<Arc<WebState>>, req: Request, next: Nex
         };
         return ws_proxy(st, branch, path, offered, ws).await;
     }
-    let headers = request_headers(req.headers());
+    let context_headers = req.headers().clone();
+    let mut headers = request_headers(req.headers());
+    let document = req.headers().get("sec-fetch-dest").and_then(|h| h.to_str().ok()) == Some("document")
+        || req.headers().get(header::ACCEPT).and_then(|h| h.to_str().ok()).is_some_and(|h| h.contains("text/html"));
+    if document {
+        // A cached pre-upgrade Codeg document has no identity layer. Force its
+        // full body rather than letting a 304 reuse that unlabelled document.
+        headers.retain(|(k, _)| !["if-none-match", "if-modified-since", "range"].contains(&k.as_str()));
+    }
     let Ok(body) = axum::body::to_bytes(req.into_body(), MAX_BODY).await else {
         return no(StatusCode::PAYLOAD_TOO_LARGE, "too large");
     };
-    let r = codeg_http(&st, &branch, method.as_str(), &path, headers, &body).await;
+    let mut r = codeg_http(&st, &branch, method.as_str(), &path, headers, &body).await;
+    // HTML only: leave all JSON, assets, uploads and socket frames untouched.
+    if method == Method::GET && r.headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("content-type") && v.starts_with("text/html")) {
+        if let Some(identity) = selected_identity(&st, &branch, &context_headers).await {
+            r = crate::web_identity::decorate(r, &identity);
+        } else {
+            return no(StatusCode::SERVICE_UNAVAILABLE, "当前机器身份无法核实，请返回总堂");
+        }
+    }
     reply_to_response(r, false)
 }
 

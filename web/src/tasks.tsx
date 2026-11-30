@@ -297,8 +297,8 @@ function OpenInCodeg({
             onClick={async (e) => {
               e.preventDefault()
               try {
-                await openCodeg(hall ?? LOCAL_CODEG)
-                window.location.assign(link.webPath!)
+                const entry = await openCodeg(hall ?? LOCAL_CODEG)
+                window.location.assign(new URL(link.webPath!, new URL(entry.url, window.location.href)).href)
               } catch (err) {
                 setError(err instanceof Error ? err.message : String(err))
               }
