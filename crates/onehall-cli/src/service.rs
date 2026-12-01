@@ -130,8 +130,12 @@ pub fn stop(l: &Layout) -> Result<(), String> {
     // Wait until the port is free, so the next start can bind.
     if let Ok(cfg) = l.config() {
         let end = Instant::now() + Duration::from_secs(20);
-        while port_busy(&cfg) && Instant::now() < end {
+        while Instant::now() < end {
+            if !port_busy(&cfg) && !status_raw(l).0 { return Ok(()); }
             std::thread::sleep(Duration::from_millis(300));
+        }
+        if port_busy(&cfg) || status_raw(l).0 {
+            return Err("the OneHall service did not stop; package files were not changed".into());
         }
     }
     Ok(())

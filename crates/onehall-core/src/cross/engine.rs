@@ -390,7 +390,7 @@ impl Engine {
         // The relay stamped who this is; remember it (and carry a rename over).
         store::learn_hall(&self.db, &w.from_id, &w.from).await?;
         match w.frame {
-            Frame::Hello { name } => {
+            Frame::Hello { name, .. } => {
                 *self.hq_name.lock().unwrap() = Some(name);
             }
             Frame::Dispatch { mut env } => {

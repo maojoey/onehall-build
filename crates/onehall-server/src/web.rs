@@ -439,6 +439,7 @@ async fn branch_files(State(st): State<Arc<WebState>>, Path((branch, rest)): Pat
 // -------------------------------------------------------- the Codeg of a branch
 
 fn reserved(path: &str) -> bool {
+    if path == crate::maintenance::PATH { return true; }
     path == PREFIX || path.starts_with("/_hall/") || path == "/relay/ws" || path.starts_with("/mcp-api/")
 }
 

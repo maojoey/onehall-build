@@ -103,8 +103,12 @@ pub enum Frame {
     /// Sender to receiver: how is this one? Answered with Want, Done or Cancel.
     XferQuery { xfer_id: String },
 
-    /// Sent by the headquarters when a branch connects: its own name.
-    Hello { name: String },
+    /// Sent by the headquarters when a branch connects.
+    Hello {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
+    },
     /// A relay-side refusal, e.g. no such hall.
     Refused { request_id: String, code: String, reason: String },
 

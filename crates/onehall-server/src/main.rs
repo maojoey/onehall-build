@@ -18,6 +18,7 @@ mod files_api;
 mod gateway;
 mod hub;
 mod listen;
+mod maintenance;
 mod session;
 mod web;
 mod web_identity;
@@ -29,7 +30,7 @@ mod gateway_tests;
 
 use onehall_core::{
     api::{authenticated, AppState},
-    branches::grant::{spawn_worker, Starter},
+    branches::grant,
     cross::{engine::Engine, runner::ControllerRunner},
     tasks::runtime::{admission::Gate, Controller},
 };
@@ -145,13 +146,26 @@ async fn run(
 ) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&data_dir)?;
     let db = onehall_store::Database::open(&data_dir).await?;
+    let maintenance = Arc::new(maintenance::Maintenance::new(data_dir.with_file_name("update.lock")));
     let gate = Arc::new(Gate::default());
     let tokens = Arc::new(cross_api::RunTokens::default());
     let mcp = mcp_factory(tokens.clone(), mcp_bin, listen::child_url(addr));
     let runtime = ExecRuntime::new(db.conn.clone(), data_dir.clone(), gate.clone(), mcp);
     let control = Controller::new(db.conn.clone(), runtime.clone(), gate, runtime)?;
     control.spawn_background();
-    spawn_worker(db.conn.clone(), control.clone() as Arc<dyn Starter>);
+    {
+        let (db, control, maintenance) = (db.conn.clone(), control.clone(), maintenance.clone());
+        tokio::spawn(async move {
+            loop {
+                if let Some(_activity) = maintenance.activity().await {
+                    if let Err(error) = grant::tick(&db, control.as_ref()).await {
+                        tracing::warn!("[hall] intake rule worker: {}", error.message);
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            }
+        });
+    }
     let token = token(&data_dir)?;
 
     // Cross-hall work: identity, link, queue.
@@ -161,6 +175,7 @@ async fn run(
         cross_api::startup_identity(&db.conn, &name, &role).await?;
     }
     let hub = hub::Hub::new(db.conn.clone());
+    hub.attach_maintenance(maintenance.clone());
     let engine = Engine::new(db.conn.clone(), ControllerRunner::new(control.clone()), hub.clone(), data_dir.clone());
     hub.attach(engine.clone());
     // Work that was running when the last process ended is interrupted, not rerun.
@@ -170,12 +185,14 @@ async fn run(
     }
     hub.spawn_client();
     {
-        let (engine, tokens, db) = (engine.clone(), tokens.clone(), db.conn.clone());
+        let (engine, tokens, db, maintenance) = (engine.clone(), tokens.clone(), db.conn.clone(), maintenance.clone());
         tokio::spawn(async move {
             let mut n = 0u32;
             loop {
-                if let Err(e) = engine.tick().await {
-                    tracing::warn!("cross tick: {}", e.message);
+                if let Some(_activity) = maintenance.activity().await {
+                    if let Err(e) = engine.tick().await {
+                        tracing::warn!("cross tick: {}", e.message);
+                    }
                 }
                 n += 1;
                 if n.is_multiple_of(20) {
@@ -203,13 +220,15 @@ async fn run(
         codeg: opts.codeg_url.as_deref().map(|u| onehall_core::codeg::Codeg::new(u, &codeg_token)),
         control: Some(control.clone()),
     });
+    let update_routes = maintenance::routes(maintenance.clone(), db.conn.clone(), control.clone(), hub.clone(), token.clone());
     let state = Arc::new(AppState::new(db, data_dir).with_control(Some(control)));
     let dbc = state.db.conn.clone();
     // This hall's own API, as the owner: what a browser reaches through the
     // gateway, and what the headquarters reaches on a branch.
     let own_api = authenticated(state, token.clone())
         .merge(cross_api::routes(cross.clone(), token.clone()))
-        .merge(files_api::routes(cross, token.clone()));
+        .merge(files_api::routes(cross, token.clone()))
+        .layer(axum::middleware::from_fn_with_state(maintenance, maintenance::gate));
     let codeg = match opts.codeg_url {
         Some(u) => Some(gateway::Codeg { base: url::Url::parse(&u)?, token: codeg_token }),
         None => None,
@@ -228,6 +247,7 @@ async fn run(
     });
     onehall_core::tasks::runtime::control_api::set_own_address(addr.ip());
     let app = own_api
+        .merge(update_routes)
         .merge(
             axum::Router::new()
                 .route("/relay/ws", axum::routing::get(hub::relay_ws))

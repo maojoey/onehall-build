@@ -146,6 +146,12 @@ impl Controller {
     pub fn queue(&self) -> QueueHost {
         self.co.host.clone()
     }
+    /// The service holds its maintenance barrier while calling this, so no
+    /// rule, HTTP request or dispatch loop can submit new work afterward.
+    pub async fn idle_for_update(&self) -> bool {
+        let state = self.state.lock().await;
+        state.waiting.is_empty() && state.active.values().all(|run| run.terminal)
+    }
     pub async fn readiness(&self) -> Readiness {
         let reason = self.host.unready_reason();
         Readiness {

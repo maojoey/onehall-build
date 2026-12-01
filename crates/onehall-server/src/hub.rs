@@ -29,18 +29,19 @@ use std::{
     },
     time::Duration,
 };
-use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
+use tokio::sync::{mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender}, oneshot};
 
 /// What goes down a socket.
 pub enum Out {
     Text(String),
     Bin(Vec<u8>),
+    Ping(Vec<u8>),
 }
 impl Out {
     fn len(&self) -> usize {
         match self {
             Out::Text(t) => t.len(),
-            Out::Bin(b) => b.len(),
+            Out::Bin(b) | Out::Ping(b) => b.len(),
         }
     }
 }
@@ -101,10 +102,14 @@ fn throttle_from_env() -> Option<u64> {
 pub struct Hub {
     db: DatabaseConnection,
     engine: OnceLock<Arc<Engine>>,
+    maintenance: OnceLock<Arc<crate::maintenance::Maintenance>>,
     /// Headquarters: connected branches by name.
     conns: Mutex<HashMap<String, (u64, String, Tx)>>,
     /// Branch: the open connection to the headquarters.
     uplink: Mutex<Option<(u64, Tx)>>,
+    hq_version: Mutex<Option<(u64, String, store::Link)>>,
+    version_probe: tokio::sync::Mutex<()>,
+    pong: Mutex<Option<VersionProbe>>,
     counter: AtomicU64,
     /// How long a branch waits before dialling the headquarters again.
     retry: Duration,
@@ -114,6 +119,12 @@ pub struct Hub {
     /// File frames are handled one at a time, in the order they arrived.
     xfer_q: OnceLock<UnboundedSender<Wire>>,
     throttle: Option<u64>,
+}
+
+struct VersionProbe {
+    connection: u64,
+    ping: [u8; 16],
+    ready: oneshot::Sender<()>,
 }
 
 impl Hub {
@@ -129,8 +140,12 @@ impl Hub {
             throttle: throttle_from_env(),
             db,
             engine: OnceLock::new(),
+            maintenance: OnceLock::new(),
             conns: Mutex::new(HashMap::new()),
             uplink: Mutex::new(None),
+            hq_version: Mutex::new(None),
+            version_probe: tokio::sync::Mutex::new(()),
+            pong: Mutex::new(None),
             counter: AtomicU64::new(1),
         })
     }
@@ -143,12 +158,16 @@ impl Hub {
         if self.engine.set(engine.clone()).is_ok() {
             let (tx, mut rx) = unbounded_channel::<Wire>();
             let _ = self.xfer_q.set(tx);
+            let maintenance = self.maintenance.get().cloned();
             tokio::spawn(async move {
                 while let Some(w) = rx.recv().await {
-                    engine.on_wire(w).await;
+                    deliver(&engine, maintenance.as_deref(), w).await;
                 }
             });
         }
+    }
+    pub fn attach_maintenance(&self, maintenance: Arc<crate::maintenance::Maintenance>) {
+        let _ = self.maintenance.set(maintenance);
     }
     /// Test aid: the same hub with a throttled writer.
     #[cfg(test)]
@@ -167,6 +186,32 @@ impl Hub {
     }
     pub fn connected_id(&self, id: &str) -> bool {
         self.conns.lock().unwrap().values().any(|(_, peer_id, _)| peer_id == id)
+    }
+
+    /// Only the greeting of the current authenticated uplink can set this.
+    pub async fn hq_version(&self) -> Option<String> {
+        let link = store::load_link(&self.db).await.ok()??;
+        let uplink = self.uplink.lock().unwrap();
+        let id = uplink.as_ref()?.0;
+        self.hq_version.lock().unwrap().as_ref()
+            .filter(|(connection, _, known)| *connection == id && same_link(known, &link))
+            .map(|(_, version, _)| version.clone())
+    }
+
+    pub async fn probe_hq_version(&self) -> Option<String> {
+        let _one_probe = self.version_probe.lock().await;
+        let version = self.hq_version().await?;
+        let (connection, tx) = self.uplink.lock().unwrap().as_ref()?.clone();
+        let ping = *uuid::Uuid::new_v4().as_bytes();
+        let (ready, reply) = oneshot::channel();
+        *self.pong.lock().unwrap() = Some(VersionProbe { connection, ping, ready });
+        let acknowledged = tx.ctl.send(Out::Ping(ping.to_vec())).is_ok()
+            && matches!(tokio::time::timeout(Duration::from_secs(3), reply).await, Ok(Ok(())));
+        self.pong.lock().unwrap().take();
+        if acknowledged && self.uplink.lock().unwrap().as_ref().is_some_and(|(id, _)| *id == connection) {
+            return self.hq_version().await.filter(|current| *current == version);
+        }
+        None
     }
 
     /// Headquarters: a gateway frame to one connected branch.
@@ -206,13 +251,21 @@ impl Hub {
                 let _ = q.send(w);
             }
         } else if let Some(e) = self.engine.get().cloned() {
-            tokio::spawn(async move { e.on_wire(w).await });
+            let maintenance = self.maintenance.get().cloned();
+            tokio::spawn(async move { deliver(&e, maintenance.as_deref(), w).await });
         }
     }
     /// A hall is (back) on the link: files that were on their way go on.
     fn link_up(&self) {
         if let Some(e) = self.engine.get().cloned() {
-            tokio::spawn(async move { e.link_up().await });
+            let maintenance = self.maintenance.get().cloned();
+            tokio::spawn(async move {
+                let _activity = if let Some(maintenance) = &maintenance {
+                    let Some(guard) = maintenance.activity().await else { return; };
+                    Some(guard)
+                } else { None };
+                e.link_up().await;
+            });
         }
     }
 
@@ -277,7 +330,10 @@ impl Hub {
             Ok(Some(i)) => i.hall_id,
             _ => return,
         };
-        let mut hello = Wire::new(name.clone(), Frame::Hello { name: hq_name.clone() });
+        let mut hello = Wire::new(name.clone(), Frame::Hello {
+            name: hq_name.clone(),
+            version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+        });
         hello.from = hq_name.clone();
         hello.from_id = hq_id.clone();
         let _ = tx.send(&hello);
@@ -290,6 +346,7 @@ impl Hub {
                 let m = match out {
                     Out::Text(t) => Message::Text(t.into()),
                     Out::Bin(b) => Message::Binary(b.into()),
+                    Out::Ping(b) => Message::Ping(b.into()),
                 };
                 if sink.send(m).await.is_err() {
                     return;
@@ -374,11 +431,12 @@ impl Hub {
         let (mut sink, mut stream) = socket.split();
         let (tx, mut lanes) = Tx::pair(self.throttle);
         *self.uplink.lock().unwrap() = Some((id, tx));
-        let writer = tokio::spawn(async move {
+        let mut writer = tokio::spawn(async move {
             while let Some(out) = lanes.next().await {
                 let m = match out {
                     Out::Text(t) => M::Text(t.into()),
                     Out::Bin(b) => M::Binary(b.into()),
+                    Out::Ping(b) => M::Ping(b.into()),
                 };
                 if sink.send(m).await.is_err() {
                     break;
@@ -387,15 +445,26 @@ impl Hub {
         });
         self.link_up();
         let mut first_frame = true;
-        while let Some(Ok(msg)) = stream.next().await {
+        loop {
+            let Some(Ok(msg)) = (tokio::select! {
+                _ = &mut writer => None,
+                msg = stream.next() => msg,
+            }) else { break; };
             let parsed = match msg {
                 M::Text(t) => serde_json::from_str::<Wire>(t.as_str()).ok(),
                 M::Binary(b) => Wire::decode_binary(&b),
+                M::Pong(bytes) => {
+                    let mut pending = self.pong.lock().unwrap();
+                    if pending.as_ref().is_some_and(|p| p.connection == id && bytes.as_ref() == p.ping) {
+                        if let Some(p) = pending.take() { let _ = p.ready.send(()); }
+                    }
+                    None
+                }
                 M::Close(_) => break,
                 _ => None,
             };
             let Some(w) = parsed else { continue };
-            if let Frame::Hello { name } = &w.frame {
+            if let Frame::Hello { name, version } = &w.frame {
                 if !first_frame {
                     continue;
                 }
@@ -406,12 +475,13 @@ impl Hub {
                     store::load_link(&self.db).await,
                     store::identity(&self.db).await,
                 ) {
-                    if current.enabled && current.hall_id == link.hall_id
-                        && current.hq_url == link.hq_url && current.secret == link.secret
-                        && me.role == "branch" && me.name != w.to
-                    {
-                        if let Err(error) = store::set_identity(&self.db, &w.to, "branch").await {
-                            tracing::warn!("branch could not adopt registered name: {}", error.message);
+                    let unchanged = same_link(&link, &current);
+                    if unchanged && me.role == "branch" {
+                        *self.hq_version.lock().unwrap() = version.as_ref().map(|v| (id, v.clone(), link.clone()));
+                        if me.name != w.to {
+                            if let Err(error) = store::set_identity(&self.db, &w.to, "branch").await {
+                                tracing::warn!("branch could not adopt registered name: {}", error.message);
+                            }
                         }
                     }
                 }
@@ -432,6 +502,7 @@ impl Hub {
             let mut up = self.uplink.lock().unwrap();
             if up.as_ref().is_some_and(|(uid, _)| *uid == id) {
                 *up = None;
+                *self.hq_version.lock().unwrap() = None;
             }
         }
         if let Some(g) = self.gateway.get() {
@@ -439,6 +510,23 @@ impl Hub {
         }
         Ok(())
     }
+}
+
+fn same_link(known: &store::Link, current: &store::Link) -> bool {
+    current.enabled && known.hall_id == current.hall_id
+        && known.hq_url == current.hq_url && known.secret == current.secret
+}
+
+async fn deliver(engine: &Engine, maintenance: Option<&crate::maintenance::Maintenance>, wire: Wire) {
+    let _activity = if let Some(maintenance) = maintenance {
+        let Some(guard) = maintenance.activity().await else {
+            // Withhold the acknowledgement. The durable sender will retry
+            // after the link reconnects or after an abandoned update.
+            return;
+        };
+        Some(guard)
+    } else { None };
+    engine.on_wire(wire).await;
 }
 
 #[async_trait]

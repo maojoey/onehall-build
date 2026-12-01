@@ -89,6 +89,58 @@ fn query(qid: &str) -> Frame {
     Frame::Query { qid: qid.into(), what: "members".into() }
 }
 
+#[tokio::test]
+async fn a_branch_reserves_an_upgrade_only_on_the_current_headquarters_link_when_idle() {
+    use axum::http::StatusCode;
+    use onehall_core::tasks::runtime::{admission::Gate, Controller};
+    use onehall_exec::runtime::ExecRuntime;
+    use sea_orm::ConnectionTrait;
+    use std::{fs::File, net::SocketAddr};
+
+    let hq = hq().await;
+    let (id, secret) = store::register_peer(&hq.db, "update-test").await.unwrap();
+    let (branch_db, _) = db("update-test", "branch").await;
+    store::save_link(&branch_db, &hq.url, &id, &secret).await.unwrap();
+    let branch = Hub::with_retry(branch_db.clone(), Duration::from_millis(40));
+    branch.spawn_client();
+    let dir = tempfile::tempdir().unwrap();
+    let lock_path = dir.path().join("update.lock");
+    let updater = File::create(&lock_path).unwrap();
+    let maintenance = Arc::new(crate::maintenance::Maintenance::new(lock_path));
+    let gate = Arc::new(Gate::default());
+    let host = ExecRuntime::new(branch_db.clone(), dir.path().to_owned(), gate.clone(), None);
+    let control = Controller::new(branch_db.clone(), host.clone(), gate, host).unwrap();
+    let routes = crate::maintenance::routes(maintenance.clone(), branch_db.clone(), control, branch.clone(), "test-owner".into());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}{}", listener.local_addr().unwrap(), crate::maintenance::PATH);
+    tokio::spawn(async move { axum::serve(listener, routes.into_make_service_with_connect_info::<SocketAddr>()).await.unwrap() });
+    let client = reqwest::Client::new();
+    let request = |version| client.post(&url).bearer_auth("test-owner").json(&serde_json::json!({"reserve": version}));
+    let expect = env!("CARGO_PKG_VERSION");
+    for _ in 0..100 {
+        if branch.hq_version().await.as_deref() == Some(expect) { break; }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(branch.hq_version().await.as_deref(), Some(expect));
+    assert_eq!(request(Some(expect)).send().await.unwrap().status(), StatusCode::CONFLICT, "updater does not hold installation lock");
+    updater.try_lock().unwrap();
+    assert_eq!(request(Some("9.9.9")).send().await.unwrap().status(), StatusCode::CONFLICT, "version differs from HQ");
+    assert_eq!(client.post(&url).json(&serde_json::json!({"reserve":expect})).send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(request(Some(expect)).header("X-Forwarded-For", "127.0.0.1").send().await.unwrap().status(), StatusCode::NOT_FOUND);
+
+    branch_db.execute_unprepared("INSERT INTO hall_cross_queue(item_id,origin_hall,origin_member,request_id,hops,mode,title,body,files,position,status,revision,tier,files_pending,created_at,updated_at) VALUES('fixture','hq','head','fixture',0,'queue','pending','work','[]',1,'queued',1,'all',0,'t','t')").await.unwrap();
+    assert_eq!(request(Some(expect)).send().await.unwrap().status(), StatusCode::CONFLICT, "queued work must run first");
+    branch_db.execute_unprepared("UPDATE hall_cross_queue SET status='done' WHERE item_id='fixture'").await.unwrap();
+    assert_eq!(request(Some(expect)).send().await.unwrap().status(), StatusCode::NO_CONTENT);
+    assert!(maintenance.activity().await.is_none());
+    drop(updater);
+    assert!(maintenance.activity().await.is_some());
+
+    // A stored link replacement disqualifies the still-open old connection.
+    store::save_link(&branch_db, "ws://127.0.0.1:1/relay/ws", &id, "replacement").await.unwrap();
+    assert!(branch.hq_version().await.is_none());
+}
+
 async fn until(what: &str, mut ok: impl FnMut() -> bool) {
     for _ in 0..200 {
         if ok() {
@@ -135,7 +187,7 @@ async fn a_branch_is_greeted_and_every_frame_is_stamped_by_the_link() {
     let mut a = connect(&hq.url, &id_a, &sec_a).await.unwrap();
     let mut b = connect(&hq.url, &id_b, &sec_b).await.unwrap();
     let hello = next_wire(&mut a).await.unwrap();
-    assert!(matches!(&hello.frame, Frame::Hello { name } if name == "hq"));
+    assert!(matches!(&hello.frame, Frame::Hello { name, version } if name == "hq" && version.as_deref() == Some(env!("CARGO_PKG_VERSION"))));
     assert_eq!((hello.from.as_str(), hello.from_id.as_str()), ("hq", hq.hq_id.as_str()));
     next_wire(&mut b).await.unwrap();
     // `a` claims to be someone else; `b` sees who the link says it is.
