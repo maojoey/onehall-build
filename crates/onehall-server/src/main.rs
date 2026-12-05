@@ -243,6 +243,8 @@ async fn run(
         hub: hub.clone(),
         db: dbc,
         selector: opts.selector,
+        browser_handoff: std::env::var("ONEHALL_BROWSER_HANDOFF").as_deref() == Ok("1"),
+        local_sign_in: addr.ip().is_loopback() && std::env::var("ONEHALL_LOCAL_SIGN_IN").as_deref() == Ok("1"),
         web_dir: opts.web_dir,
     });
     onehall_core::tasks::runtime::control_api::set_own_address(addr.ip());

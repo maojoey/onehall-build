@@ -7,10 +7,11 @@ members = [
     "crates/onehall-server",
     "crates/onehall-mcp",
     "crates/onehall-cli",
+    "crates/onehall-tray",
 ]
 
 [workspace.package]
-version = "0.2.4"
+version = "0.2.5"
 edition = "2021"
 license = "UNLICENSED"
 publish = false

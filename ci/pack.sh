@@ -14,6 +14,9 @@ mkdir -p "dist" "stage/${name}/bin"
 for b in onehall onehall-server onehall-mcp; do
   cp "target/release/${b}${ext}" "stage/${name}/bin/"
 done
+case "$platform" in
+  macos-*|windows-*) cp "target/release/onehall-tray${ext}" "stage/${name}/bin/" ;;
+esac
 cp -R web/dist "stage/${name}/web"
 cp SOURCE "stage/${name}/SOURCE"
 printf '%s\n' "$version" > "stage/${name}/VERSION"

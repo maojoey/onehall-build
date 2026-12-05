@@ -4,7 +4,7 @@ import {
 } from "lucide-react"
 import * as api from "./api"
 import { Branches } from "./branches"
-import { AuditLog, Dispatch, Grants, Queue } from "./cross"
+import { AuditLog, Dispatch, Grants, Queue, Team } from "./cross"
 import { Exchange } from "./exchange"
 import { Members } from "./members"
 import { Tasks } from "./tasks"
@@ -15,6 +15,7 @@ const PAGES = [
   ["members", "成员", Users],
   ["tasks", "任务", ListChecks],
   ["queue", "收到的活", Inbox],
+  ["team", "团队", Users],
   ["dispatch", "派活", Send],
   ["grants", "授权", KeyRound],
   ["branches", "分堂", Network],
@@ -133,6 +134,7 @@ function Shell({ out }: { out: () => void }) {
     members: Members,
     tasks: Tasks,
     queue: Queue,
+    team: Team,
     dispatch: Dispatch,
     grants: Grants,
     branches: Branches,

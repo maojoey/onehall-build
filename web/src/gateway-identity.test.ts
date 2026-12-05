@@ -80,6 +80,41 @@ it("does not label a shared-cookie page as isolated or create the bar twice", ()
   expect(document.querySelectorAll('#onehall-identity-bar')).toHaveLength(1)
 })
 
+it("changes the badge only when a poll reports a different status", async () => {
+  vi.useFakeTimers()
+  let online = true
+  const fetch = vi.fn(async () => new Response(JSON.stringify({ ...identity, online })))
+  vi.stubGlobal("fetch", fetch)
+  boot()
+
+  const bar = document.querySelector<HTMLElement>("#onehall-identity-bar")!
+  const status = bar.querySelector('[role="status"]')!
+  const mutations: MutationRecord[] = []
+  const observer = new MutationObserver((records) => mutations.push(...records))
+  observer.observe(bar, {
+    attributes: true, attributeFilter: ["data-warning"], childList: true, subtree: true,
+  })
+  try {
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(mutations).toHaveLength(0)
+
+    online = false
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(status.textContent).toBe("入口离线")
+    expect(bar.dataset.warning).toBe("true")
+    expect(mutations.map(({ type }) => type).sort()).toEqual(["attributes", "childList"])
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(fetch).toHaveBeenCalledTimes(4)
+    expect(mutations).toHaveLength(2)
+  } finally {
+    observer.disconnect()
+    window.dispatchEvent(new Event("pagehide"))
+    vi.useRealTimers()
+  }
+})
+
 it("keeps the identity active when the browser restores a page from its back-forward cache", async () => {
   boot()
   window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))

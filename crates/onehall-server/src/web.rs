@@ -14,10 +14,10 @@ use crate::{
 };
 use axum::{
     body::Body,
-    extract::{ws::Message, FromRequestParts, Path, Request, State, WebSocketUpgrade},
+    extract::{ws::Message, ConnectInfo, DefaultBodyLimit, FromRequestParts, Path, Request, State, WebSocketUpgrade},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     middleware::Next,
-    response::{IntoResponse, Redirect, Response},
+    response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
     Json, Router,
 };
@@ -25,10 +25,11 @@ use futures_util::{SinkExt, StreamExt};
 use onehall_core::cross::store;
 use sea_orm::DatabaseConnection;
 use serde_json::{json, Value};
-use std::{path::PathBuf, sync::Arc};
+use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 
 pub const PREFIX: &str = "/_hall";
 const MAX_BODY: usize = 32 * 1024 * 1024;
+const HANDOFF_PATH: &str = "/_hall/auth/handoff";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Selector {
@@ -44,7 +45,7 @@ pub enum Selector {
 impl Selector {
     fn mapped_host(&self, headers: &HeaderMap) -> Option<&str> {
         let Self::Hosts { halls } = self else { return None };
-        let host = headers.get(header::HOST)?.to_str().ok()?.split(':').next()?.to_ascii_lowercase();
+        let host = host_name(headers)?;
         halls.get(&host).map(String::as_str)
     }
 
@@ -72,6 +73,10 @@ impl Selector {
     }
 }
 
+fn host_name(headers: &HeaderMap) -> Option<String> {
+    Some(headers.get(header::HOST)?.to_str().ok()?.split(':').next()?.to_ascii_lowercase())
+}
+
 pub struct WebState {
     pub sessions: Sessions,
     pub token: String,
@@ -79,6 +84,8 @@ pub struct WebState {
     pub hub: Arc<Hub>,
     pub db: DatabaseConnection,
     pub selector: Selector,
+    pub browser_handoff: bool,
+    pub local_sign_in: bool,
     pub web_dir: Option<PathBuf>,
 }
 
@@ -185,6 +192,7 @@ pub fn routes(st: Arc<WebState>) -> Router {
         .route("/_hall/auth/login_info/{branch_id}", get(branch_login_info))
         .route("/_hall/auth/login", post(login))
         .route("/_hall/auth/logout", post(logout))
+        .route(HANDOFF_PATH, get(handoff_page).post(handoff_login).layer(DefaultBodyLimit::max(1024)))
         .merge(guarded)
         .route("/_hall", get(|| async { Redirect::permanent("/_hall/") }))
         .route("/_hall/", get(spa_index))
@@ -197,6 +205,10 @@ pub fn routes(st: Arc<WebState>) -> Router {
 
 async fn require_session(State(st): State<Arc<WebState>>, req: Request, next: Next) -> Response {
     if !st.signed_in(req.headers()) {
+        if st.local_sign_in && direct_browser_session(&req) {
+            let session = st.sessions.create();
+            return with_cookies(next.run(req).await, &[set_cookie(SESSION_COOKIE, &session, SESSION_MAX_AGE, false, None)]);
+        }
         return no(StatusCode::UNAUTHORIZED, "请先登录");
     }
     // Reads are safe from other sites; anything that changes state is not.
@@ -204,6 +216,23 @@ async fn require_session(State(st): State<Arc<WebState>>, req: Request, next: Ne
         return no(StatusCode::FORBIDDEN, "跨站请求被拒绝");
     }
     next.run(req).await
+}
+
+fn direct_browser_session(req: &Request) -> bool {
+    if req.method() != Method::GET || req.uri().path() != "/_hall/auth/me"
+        || !req.extensions().get::<ConnectInfo<SocketAddr>>().is_some_and(|peer| peer.0.ip().is_loopback()) {
+        return false;
+    }
+    let headers = req.headers();
+    if headers.get("sec-fetch-site").is_none_or(|site| site != "same-origin")
+        || ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port", "x-real-ip", "via"]
+            .iter().any(|name| headers.contains_key(*name)) {
+        return false;
+    }
+    let Some(host) = headers.get(header::HOST).and_then(|h| h.to_str().ok())
+        .and_then(|h| h.parse::<axum::http::uri::Authority>().ok()) else { return false; };
+    matches!(host.host(), "127.0.0.1" | "[::1]" | "localhost")
+        && headers.get(header::ORIGIN).is_none_or(|origin| origin.to_str().is_ok_and(|origin| origin == format!("http://{host}")))
 }
 
 // ------------------------------------------------------------------- login
@@ -307,6 +336,57 @@ async fn logout(State(st): State<Arc<WebState>>, headers: HeaderMap) -> Response
     )
 }
 
+fn handoff_host(st: &WebState, headers: &HeaderMap) -> Option<String> {
+    if !st.browser_handoff || !secure(headers) {
+        return None;
+    }
+    st.selector.mapped_host(headers)?;
+    host_name(headers)
+}
+
+async fn handoff_page(State(st): State<Arc<WebState>>, headers: HeaderMap) -> Response {
+    let Selector::Hosts { halls } = &st.selector else {
+        return no(StatusCode::NOT_FOUND, "这个地址没有快速登录入口");
+    };
+    let Some((hq, _)) = halls.iter().find(|(_, id)| id.as_str() == LOCAL)
+        .filter(|_| handoff_host(&st, &headers).is_some()) else {
+        return no(StatusCode::NOT_FOUND, "这个地址没有快速登录入口");
+    };
+    let management = format!("{}/_hall/", browser_origin(hq, &headers));
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let page = include_str!("../../../web/gateway/handoff.html")
+        .replace("__ONEHALL_MANAGEMENT_URL__", &management)
+        .replace("__ONEHALL_HANDOFF_NONCE__", &nonce);
+    let csp = format!("default-src 'none'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; script-src 'nonce-{nonce}'");
+    ([
+        (header::CACHE_CONTROL, "no-store"),
+        (header::REFERRER_POLICY, "no-referrer"),
+        (header::CONTENT_SECURITY_POLICY, &csp),
+    ], Html(page)).into_response()
+}
+
+async fn handoff_login(State(st): State<Arc<WebState>>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
+    let invalid = || no(StatusCode::FORBIDDEN, "这次跳转已失效，请返回总堂重新打开");
+    let Some(host) = handoff_host(&st, &headers) else { return invalid(); };
+    let expected = browser_origin(&host, &headers);
+    if !headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()).is_some_and(|origin| origin.eq_ignore_ascii_case(&expected)) {
+        return invalid();
+    }
+    let Some(ticket) = body["ticket"].as_str().filter(|ticket| ticket.len() == 32) else { return invalid(); };
+    let Some(session) = st.sessions.consume_handoff(ticket, &host) else { return invalid(); };
+    if st.codeg_branch(&headers).await.is_none() {
+        return invalid();
+    }
+    with_cookies(
+        (StatusCode::NO_CONTENT, [
+            (header::CACHE_CONTROL.as_str(), "no-store"),
+            (header::REFERRER_POLICY.as_str(), "no-referrer"),
+            ("x-onehall-handoff", "1"),
+        ]).into_response(),
+        &[set_cookie(SESSION_COOKIE, &session, SESSION_MAX_AGE, true, None)],
+    )
+}
+
 async fn me(State(st): State<Arc<WebState>>, headers: HeaderMap) -> Response {
     let me = store::identity(&st.db).await.ok().flatten();
     json_reply(
@@ -366,8 +446,16 @@ async fn open(State(st): State<Arc<WebState>>, headers: HeaderMap, Json(v): Json
         let Some((host, _)) = halls.iter().find(|(_, target)| **target == id) else {
             return no(StatusCode::CONFLICT, "这台机器尚未配置独立网页入口");
         };
+        let origin = browser_origin(host, &headers);
+        if handoff_host(&st, &headers).is_some_and(|source| source != *host) {
+            let ticket = cookie_value(&headers, SESSION_COOKIE).and_then(|session| st.sessions.issue_handoff(session, host));
+            return match ticket {
+                Some(ticket) => json_reply(StatusCode::OK, json!({ "ok": true, "url": format!("{origin}{HANDOFF_PATH}#{ticket}") })),
+                None => no(StatusCode::SERVICE_UNAVAILABLE, "暂时无法生成跳转，请稍后重试"),
+            };
+        }
         // The public site may reserve `/` as the landing page for the hall.
-        return json_reply(StatusCode::OK, json!({ "ok": true, "url": format!("{}/workspace", browser_origin(host, &headers)) }));
+        return json_reply(StatusCode::OK, json!({ "ok": true, "url": format!("{origin}/workspace") }));
     }
     let probe = codeg_http(&st, &branch, "GET", "/", Headers::new(), &[]).await;
     if probe.status >= 500 {

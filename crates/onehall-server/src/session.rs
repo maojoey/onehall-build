@@ -12,6 +12,8 @@ pub const BRANCH_COOKIE: &str = "onehall_branch";
 const TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 const MAX_FAILS: usize = 5;
 const FAIL_WINDOW: Duration = Duration::from_secs(60);
+const HANDOFF_TTL: Duration = Duration::from_secs(45);
+const HANDOFF_LIMIT: usize = 128;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum LoginError {
@@ -23,6 +25,13 @@ pub enum LoginError {
 pub struct Sessions {
     live: Mutex<HashMap<String, Instant>>,
     fails: Mutex<VecDeque<Instant>>,
+    handoffs: Mutex<HashMap<String, Handoff>>,
+}
+
+struct Handoff {
+    session: String,
+    host: String,
+    expires: Instant,
 }
 
 fn same(a: &[u8], b: &[u8]) -> bool {
@@ -46,17 +55,53 @@ impl Sessions {
             self.fails.lock().unwrap().push_back(now);
             return Err(LoginError::Wrong);
         }
+        Ok(self.create())
+    }
+
+    pub fn create(&self) -> String {
+        let now = Instant::now();
         let id = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
         let mut live = self.live.lock().unwrap();
         live.retain(|_, exp| *exp > now);
         live.insert(id.clone(), now + TTL);
-        Ok(id)
+        id
     }
     pub fn valid(&self, id: &str) -> bool {
         self.live.lock().unwrap().get(id).is_some_and(|exp| *exp > Instant::now())
     }
     pub fn logout(&self, id: &str) {
         self.live.lock().unwrap().remove(id);
+    }
+
+    pub fn issue_handoff(&self, session: String, host: &str) -> Option<String> {
+        self.issue_handoff_at(session, host, Instant::now())
+    }
+
+    fn issue_handoff_at(&self, session: String, host: &str, now: Instant) -> Option<String> {
+        if !self.valid(&session) {
+            return None;
+        }
+        let mut tickets = self.handoffs.lock().unwrap();
+        tickets.retain(|_, ticket| ticket.expires > now);
+        if tickets.len() >= HANDOFF_LIMIT {
+            return None;
+        }
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        tickets.insert(id.clone(), Handoff { session, host: host.into(), expires: now + HANDOFF_TTL });
+        Some(id)
+    }
+
+    pub fn consume_handoff(&self, id: &str, host: &str) -> Option<String> {
+        let ticket = {
+            let now = Instant::now();
+            let mut tickets = self.handoffs.lock().unwrap();
+            tickets.retain(|_, ticket| ticket.expires > now);
+            if tickets.get(id)?.host != host {
+                return None;
+            }
+            tickets.remove(id)?
+        };
+        self.valid(&ticket.session).then_some(ticket.session)
     }
 }
 
@@ -87,6 +132,16 @@ pub const SESSION_MAX_AGE: u64 = TTL.as_secs();
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn handoff_expires_while_the_login_remains_valid() {
+        let sessions = Sessions::default();
+        let session = sessions.login("test", "test").unwrap();
+        let host = "intel.hall.example.test";
+        let ticket = sessions.issue_handoff_at(session.clone(), host, Instant::now() - HANDOFF_TTL).unwrap();
+        assert!(sessions.valid(&session));
+        assert!(sessions.consume_handoff(&ticket, host).is_none());
+    }
 
     #[test]
     fn a_right_token_opens_a_session_and_logout_ends_it() {

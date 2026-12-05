@@ -100,13 +100,52 @@ type Out = {
   filesPending?: number
   resultPending?: number
 }
-type HallInfo = { name: string; online?: boolean; self?: boolean; unreachable?: string }
-type PeerMember = { name: string; role?: string; engine?: string; isHead?: boolean }
+type HallInfo = { name: string; alias?: string; online?: boolean; self?: boolean; unreachable?: string }
+type PeerMember = { name: string; role?: string; engine?: string; model?: string; isHead?: boolean }
 
 const CUSTOM = "\u0000custom"
 
+function TeamRoster({ hall, peer, revision, pick }: {
+  hall: Hall
+  peer: HallInfo
+  revision: number
+  pick: (target: string, member: string) => void
+}) {
+  const target = peer.alias || peer.name
+  const members = useLoad(
+    async () => {
+      const rows = peer.online === false ? [] : await call<PeerMember[]>(hall, "cross", "members", { hall: target })
+      return { rows, checked: new Date().toISOString() }
+    },
+    [hall, target, peer.online, revision]
+  )
+  return (
+    <Card title={peer.name} desc={peer.online === false ? "分堂离线" : peer.self ? "本堂" : undefined}>
+      {peer.online !== false && members.data && <p className="sub">上次读到名单 <Time at={members.data.checked} /></p>}
+      <Err text={members.error} />
+      {peer.online !== false && !members.error && (
+        members.data?.rows.length ? (
+          <Table head={["成员", "角色", "引擎", "模型", ""]}>
+            {members.data.rows.map((m) => (
+              <tr key={m.name}>
+                <td>{m.name}</td><td>{m.isHead || m.role === "head" ? "堂主" : "成员"}</td>
+                <td>{m.engine ? engineLabel(m.engine) : "未提供"}</td><td>{m.model || "未上报"}</td>
+                <td><button onClick={() => pick(target, m.name)}>选用 {m.name}</button></td>
+              </tr>
+            ))}
+          </Table>
+        ) : <Empty text={members.data ? "暂无启用的成员" : "正在读取成员…"} />
+      )}
+    </Card>
+  )
+}
+
+export function Team({ hall }: { hall: Hall }) {
+  return <Dispatch hall={hall} team />
+}
+
 // Send work to another hall, and follow what was sent.
-export function Dispatch({ hall }: { hall: Hall }) {
+export function Dispatch({ hall, team = false }: { hall: Hall; team?: boolean }) {
   const out = useLoad(() => call<Out[]>(hall, "cross", "outbox", { limit: 50 }), [hall])
   const halls = useLoad(() => call<HallInfo[]>(hall, "cross", "halls"), [hall])
   // A stop, a finish or a late file shows up without a manual refresh.
@@ -121,6 +160,7 @@ export function Dispatch({ hall }: { hall: Hall }) {
     title: "",
     body: "",
   })
+  const [rosterRevision, setRosterRevision] = useState(0)
   const [custom, setCustom] = useState(false)
   const [files, setFiles] = useState<{ ids: string[]; busy: boolean }>({ ids: [], busy: false })
   const [round, setRound] = useState(0)
@@ -138,7 +178,16 @@ export function Dispatch({ hall }: { hall: Hall }) {
   const list = members.data ?? []
   const pick = list.length > 0 && !custom
   return (
-    <Page title="派活" desc="把活派给别的堂，并跟踪结果。">
+    <Page title={team ? "团队" : "派活"} desc={team ? "按堂选成员，派单后在本页查看结果。" : "把活派给别的堂，并跟踪结果。"}>
+      {team && <>
+        <Refresh onClick={() => { halls.reload(); setRosterRevision((n) => n + 1) }} />
+        {halls.data?.map((peer) => peer.name ? (
+          <TeamRoster key={peer.name} hall={hall} peer={peer} revision={rosterRevision} pick={(targetHall, targetMember) => {
+            setCustom(false)
+            setF({ ...f, targetHall, targetMember })
+          }} />
+        ) : <Err key="unreachable" text={peer.unreachable ?? null} />)}
+      </>}
       <Card title="派给别的堂">
         <Err text={halls.error} />
         <div className="form">
@@ -154,7 +203,7 @@ export function Dispatch({ hall }: { hall: Hall }) {
               {(halls.data ?? [])
                 .filter((h) => h.name)
                 .map((h) => (
-                  <option key={h.name} value={h.name}>
+                  <option key={h.name} value={h.alias || h.name}>
                     {h.name}
                   </option>
                 ))}

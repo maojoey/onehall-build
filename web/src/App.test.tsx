@@ -393,6 +393,25 @@ describe("tasks and files", () => {
     await waitFor(() => expect((calls.find((c) => c.path.endsWith("/cross/task_create"))?.body as { uploads: string[] }).uploads).toEqual(["u1"]))
   })
 
+  it("selects a member from the shared team roster and dispatches to that hall", async () => {
+    const calls = serve((p) => {
+      const b = base(p)
+      if (b !== undefined) return b
+      if (p.endsWith("/cross/halls")) return [{ name: "北京", online: true }, { name: "上海", online: false }]
+      if (p.endsWith("/cross/members")) return [{ name: "小王", engine: "codex" }]
+      return []
+    })
+    render(<App />)
+    await userEvent.click(await screen.findByText("团队"))
+    expect(await screen.findByText("分堂离线")).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole("button", { name: "选用 小王" }))
+    await userEvent.type(screen.getAllByRole("textbox")[0]!, "团队验收")
+    await userEvent.click(screen.getByRole("button", { name: "派出" }))
+    await waitFor(() => expect(calls.find((c) => c.path.endsWith("/cross/dispatch"))?.body)
+      .toMatchObject({ targetHall: "北京", targetMember: "小王", title: "团队验收" }))
+    expect(calls.some((c) => c.path.endsWith("/cross/members") && JSON.stringify(c.body).includes("上海"))).toBe(false)
+  })
+
   it("dispatch sends the finished uploads along", async () => {
     const calls = serve((p) => {
       const b = base(p)

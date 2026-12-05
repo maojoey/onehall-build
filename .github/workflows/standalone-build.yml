@@ -83,7 +83,7 @@ jobs:
       - name: Test
         run: cargo test --workspace ${{ matrix.test_args }}
       - name: Build
-        run: cargo build --release -p onehall-server -p onehall-mcp -p onehall-cli
+        run: cargo build --locked --release -p onehall-server -p onehall-mcp -p onehall-cli -p onehall-tray
       - name: Pack
         shell: bash
         env:

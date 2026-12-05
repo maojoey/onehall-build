@@ -72,8 +72,9 @@
     document.head.append(icon)
 
     const setState = (message, mismatch = false) => {
-      state.textContent = message
-      bar.dataset.warning = String(mismatch || message !== "入口在线")
+      if (state.textContent !== message) state.textContent = message
+      const warning = String(mismatch || message !== "入口在线")
+      if (bar.dataset.warning !== warning) bar.dataset.warning = warning
       let shield = document.getElementById("onehall-identity-shield")
       if (mismatch && !shield) {
         shield = document.createElement("div")

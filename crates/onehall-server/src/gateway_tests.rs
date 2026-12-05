@@ -181,6 +181,10 @@ async fn world_with_selector(connect_branch: bool, hq_throttle: Option<u64>, sel
 }
 
 async fn world_with_selector_for(connect_branch: bool, hq_throttle: Option<u64>, selector: impl FnOnce(String) -> Selector) -> World {
+    world_for(connect_branch, hq_throttle, false, false, selector).await
+}
+
+async fn world_for(connect_branch: bool, hq_throttle: Option<u64>, browser_handoff: bool, local_sign_in: bool, selector: impl FnOnce(String) -> Selector) -> World {
     let seen = Arc::new(Seen::default());
     let codeg_url = fake_codeg(seen.clone()).await;
 
@@ -207,6 +211,8 @@ async fn world_with_selector_for(connect_branch: bool, hq_throttle: Option<u64>,
         hub: hq_hub.clone(),
         db: hq_db.clone(),
         selector: selector(id.clone()),
+        browser_handoff,
+        local_sign_in,
         web_dir: std::env::var_os("ONEHALL_BROWSER_WEB_DIR").map(std::path::PathBuf::from),
     });
     let app = Router::new()
@@ -216,7 +222,9 @@ async fn world_with_selector_for(connect_branch: bool, hq_throttle: Option<u64>,
         .layer(axum::middleware::from_fn_with_state(state, web::codeg_gate));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let hq = listener.local_addr().unwrap().to_string();
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    tokio::spawn(async move {
+        axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.unwrap()
+    });
 
     // A branch, dialled in.
     let bdb = onehall_store::testing::fresh_in_memory_db().await.conn;
@@ -342,6 +350,80 @@ async fn explicit_hosts_bind_registered_ids_and_never_fall_back_to_a_shared_cook
         .header("host", "hq.hall.example.com").header("x-forwarded-proto", "https").header("cookie", &cookie)
         .json(&json!({ "branch": "IntelMac renamed" })).send().await.unwrap().json().await.unwrap();
     assert_eq!(open["url"], "https://intel.hall.example.com/workspace");
+}
+
+#[tokio::test]
+async fn browser_handoff_signs_in_the_selected_host_once() {
+    let world = world_for(true, None, true, false, |id| Selector::Hosts { halls: [
+        ("hall.example.com".into(), "@local".into()),
+        ("intel.hall.example.com".into(), id),
+        ("windows.hall.example.com".into(), "other-peer".into()),
+    ].into() }).await;
+    let hq = "hall.example.com";
+    let intel = "intel.hall.example.com";
+    let windows = "windows.hall.example.com";
+    let endpoint = "/_hall/auth/handoff";
+    let browser = client();
+    let post = |path: &str, host: &str| browser.post(format!("http://{}{path}", world.hq))
+        .header("host", host).header("x-forwarded-proto", "https").header("origin", format!("https://{host}"));
+    let session = login(&world).await;
+    let open = || async {
+        post("/_hall/gateway/open", hq).header("cookie", &session).json(&json!({ "branch": "br" }))
+            .send().await.unwrap().json::<Value>().await.unwrap()
+    };
+    let base = format!("https://{intel}{endpoint}#");
+    let opened = open().await;
+    let ticket = opened["url"].as_str().unwrap().strip_prefix(&base).expect("short-lived ticket in URL fragment");
+    assert!(!ticket.contains(&session));
+    let payload = json!({ "ticket": ticket });
+    let denied = post(endpoint, windows).json(&payload).send().await.unwrap();
+    assert_eq!(denied.status(), 403);
+    assert!(denied.headers().get("set-cookie").is_none());
+    let page = browser.get(format!("http://{}{endpoint}", world.hq))
+        .header("host", intel).header("x-forwarded-proto", "https").send().await.unwrap();
+    assert_eq!(page.status(), 200);
+    assert_eq!(page.headers()["cache-control"], "no-store");
+    assert_eq!(page.headers()["referrer-policy"], "no-referrer");
+    assert!(page.headers().contains_key("content-security-policy"));
+    assert_eq!(browser.post(format!("http://{}{endpoint}", world.hq)).header("host", intel)
+        .header("x-forwarded-proto", "https").header("origin", "https://other.test")
+        .json(&payload).send().await.unwrap().status(), 403);
+    let accepted = post(endpoint, intel).json(&payload).send().await.unwrap();
+    assert_eq!(accepted.status(), 204);
+    assert_eq!(accepted.headers()["x-onehall-handoff"], "1");
+    let c = accepted.headers()["set-cookie"].to_str().unwrap();
+    assert!(c.starts_with("onehall_session=") && c.contains("HttpOnly") && c.contains("Secure") && !c.contains("Domain="));
+    let work = browser.get(format!("http://{}/workspace", world.hq)).header("host", intel)
+        .header("cookie", c.split(';').next().unwrap()).send().await.unwrap();
+    assert_eq!(work.status(), 200);
+    assert!(work.text().await.unwrap().contains("Codeg gateway test"));
+    assert_eq!(post(endpoint, intel).json(&payload).send().await.unwrap().status(), 403);
+
+    let opened = open().await;
+    let ticket = opened["url"].as_str().unwrap().strip_prefix(&base).unwrap();
+    let logged_out = post("/_hall/auth/logout", hq).header("cookie", &session).send().await.unwrap();
+    assert_eq!(logged_out.status(), 200);
+    assert_eq!(post(endpoint, intel).json(&json!({ "ticket": ticket })).send().await.unwrap().status(), 403);
+}
+
+#[tokio::test]
+async fn opted_in_local_browser_can_start_a_session_from_loopback_only() {
+    let world = world_for(false, None, false, true, |_| Selector::Cookie).await;
+    let browser = client();
+    let me = format!("http://{}/_hall/auth/me", world.hq);
+    let local = || browser.get(&me).header("sec-fetch-site", "same-origin");
+    assert_eq!(browser.get(&me).send().await.unwrap().status(), 401);
+    assert_eq!(local().header("host", "public.example").send().await.unwrap().status(), 401);
+    assert_eq!(local().header("x-forwarded-for", "203.0.113.7").send().await.unwrap().status(), 401);
+    assert_eq!(local().header("forwarded", "for=203.0.113.7").send().await.unwrap().status(), 401);
+    assert_eq!(browser.get(&me).header("sec-fetch-site", "cross-site").send().await.unwrap().status(), 401);
+    assert_eq!(browser.get(format!("http://{}/_hall/gateway/branches", world.hq))
+        .header("sec-fetch-site", "same-origin").send().await.unwrap().status(), 401);
+    let accepted = local().send().await.unwrap();
+    assert_eq!(accepted.status(), 200);
+    let cookie = accepted.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap();
+    assert!(cookie.starts_with("onehall_session="));
+    assert_eq!(browser.get(&me).header("cookie", cookie).send().await.unwrap().status(), 200);
 }
 
 #[tokio::test]
