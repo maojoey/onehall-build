@@ -104,7 +104,13 @@ fn restrict_to_owner(path: &Path) {
 pub async fn migrate(conn: &DatabaseConnection) -> Result<(), StoreError> {
     Migrator::up(conn, None)
         .await
-        .map_err(|e| StoreError::Migration(e.to_string()))
+        .map_err(|e| StoreError::Migration(e.to_string()))?;
+    // 0.2.5 rejects unknown entries in the migration ledger on rollback.
+    // Keep this optional metadata in a table older clients can ignore.
+    execute(conn, "CREATE TABLE IF NOT EXISTS hall_cross_dispatch_origin (
+        request_id TEXT PRIMARY KEY REFERENCES hall_cross_outbox(request_id) ON DELETE CASCADE,
+        session TEXT NOT NULL
+    )").await
 }
 
 /// `sqlite:` URL for `path`. Encoded because canonical Windows paths contain

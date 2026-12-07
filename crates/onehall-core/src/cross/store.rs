@@ -1034,7 +1034,7 @@ pub struct Outbox {
     pub created_at: String,
     pub updated_at: String,
 }
-pub const OUTBOX_COLS: &str = "origin_session,request_id,origin_member,target_hall,target_member,mode,title,body,files,hops,\
+pub const OUTBOX_COLS: &str = "(SELECT session FROM hall_cross_dispatch_origin WHERE request_id=hall_cross_outbox.request_id) AS origin_session,request_id,origin_member,target_hall,target_member,mode,title,body,files,hops,\
     parent_item,status,reason,result,result_files,cancel_requested,files_pending,result_pending,created_at,updated_at";
 
 pub async fn get_outbox(db: &DatabaseConnection, request_id: &str) -> Result<Option<Outbox>, HallError> {
@@ -1048,9 +1048,10 @@ pub async fn get_outbox(db: &DatabaseConnection, request_id: &str) -> Result<Opt
 }
 
 pub async fn insert_outbox(db: &DatabaseConnection, o: &Outbox) -> Result<(), HallError> {
-    db.execute(sql(
+    let txn = db.begin().await.map_err(storage)?;
+    txn.execute(sql(
         "INSERT INTO hall_cross_outbox(request_id,origin_member,target_hall,target_member,mode,title,body,\
-         files,hops,parent_item,status,reason,created_at,updated_at,origin_session) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+         files,hops,parent_item,status,reason,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         vec![
             o.request_id.clone().into(),
             o.origin_member.clone().into(),
@@ -1066,12 +1067,17 @@ pub async fn insert_outbox(db: &DatabaseConnection, o: &Outbox) -> Result<(), Ha
             o.reason.clone().into(),
             o.created_at.clone().into(),
             o.updated_at.clone().into(),
-            o.origin_session.clone().into(),
         ],
     ))
     .await
     .map_err(storage)?;
-    Ok(())
+    if let Some(session) = &o.origin_session {
+        txn.execute(sql(
+            "INSERT INTO hall_cross_dispatch_origin(request_id,session) VALUES(?,?)",
+            vec![o.request_id.clone().into(), session.clone().into()],
+        )).await.map_err(storage)?;
+    }
+    txn.commit().await.map_err(storage)
 }
 
 /// Moves the outbox row forward. A terminal row is never changed again, and a
