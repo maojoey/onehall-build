@@ -326,6 +326,7 @@ async fn a_dispatch_lost_with_the_connection_is_sent_again_on_return_and_settles
     let row = engine
         .dispatch(onehall_core::cross::engine::Outgoing {
             origin_member: "boss".into(),
+            origin_session: None,
             origin_cwd: None,
             target_hall: "br".into(),
             target_member: String::new(),
@@ -519,6 +520,7 @@ async fn a_file_survives_the_relay_being_cut_twice_and_arrives_whole() {
     hq_engine
         .dispatch(Outgoing {
             origin_member: "boss".into(),
+            origin_session: None,
             origin_cwd: Some(cwd.path().to_path_buf()),
             target_hall: "br".into(),
             target_member: String::new(),

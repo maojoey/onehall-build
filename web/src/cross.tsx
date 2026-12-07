@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { call, type Hall } from "./api"
+import { DispatchTrace, type Out } from "./dispatch-trace"
 import { Attach } from "./attach"
 import { FileLinks } from "./files"
 import {
@@ -87,19 +88,6 @@ export function Queue({ hall }: { hall: Hall }) {
   )
 }
 
-type Out = {
-  requestId: string
-  targetHall: string
-  targetMember: string | null
-  title: string
-  status: string
-  reason: string
-  result: string
-  files?: string
-  resultFiles?: string
-  filesPending?: number
-  resultPending?: number
-}
 type HallInfo = { name: string; alias?: string; online?: boolean; self?: boolean; unreachable?: string }
 type PeerMember = { name: string; role?: string; engine?: string; model?: string; isHead?: boolean }
 
@@ -160,6 +148,8 @@ export function Dispatch({ hall, team = false }: { hall: Hall; team?: boolean })
     title: "",
     body: "",
   })
+  const [traceId, setTraceId] = useState<string | null>(null)
+  const selectedOrder = out.data?.find(o => o.requestId === traceId)
   const [rosterRevision, setRosterRevision] = useState(0)
   const [custom, setCustom] = useState(false)
   const [files, setFiles] = useState<{ ids: string[]; busy: boolean }>({ ids: [], busy: false })
@@ -272,6 +262,7 @@ export function Dispatch({ hall, team = false }: { hall: Hall; team?: boolean })
           {files.busy && <span className="sub">文件还在上传，传完才能派出。</span>}
         </div>
       </Card>
+      {selectedOrder && <DispatchTrace key={selectedOrder.requestId} hall={hall} order={selectedOrder} close={() => setTraceId(null)} />}
       <Card title="已派出" flush actions={<Refresh onClick={out.reload} />}>
         <Err text={out.error} />
         {out.data?.length === 0 ? (
@@ -286,7 +277,7 @@ export function Dispatch({ hall, team = false }: { hall: Hall; team?: boolean })
                     <span className="muted"> / </span>
                     {o.targetMember}
                   </td>
-                  <td className="wrap">{short(o.title, 40)}</td>
+                  <td className="wrap"><button className="link" onClick={() => setTraceId(o.requestId)}>{short(o.title, 40)}</button></td>
                   <td>
                     <StatusBadge status={o.status} />
                   </td>

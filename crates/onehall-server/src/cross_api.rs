@@ -213,6 +213,7 @@ async fn owner_op(
         "dispatch" => {
             let o = Outgoing {
                 origin_member: v["originMember"].as_str().filter(|s| !s.is_empty()).unwrap_or("owner").to_owned(),
+                origin_session: None,
                 origin_cwd: None,
                 target_hall: d(&v, "targetHall"),
                 target_member: d(&v, "targetMember"),
@@ -231,6 +232,7 @@ async fn owner_op(
         "status" => out(c.engine.status(&d(&v, "requestId")).await?),
         "wait" => out(c.engine.wait(&d(&v, "requestId"), Duration::from_millis(v["timeoutMs"].as_u64().unwrap_or(30_000))).await?),
         "cancel_sent" => out(c.engine.cancel_sent(&d(&v, "requestId")).await?),
+        "received_trace" => received_trace(&c, &v).await,
         // Where a run's agent session opens in Codeg. Never an error for a
         // Codeg that is missing or down: the answer says so in `state`.
         "codeg_session" => {
@@ -287,6 +289,39 @@ async fn owner_op(
         "members" => out(c.engine.members(v["hall"].as_str()).await?),
         _ => Err(HallError::not_found("No such operation")),
     }
+}
+
+async fn received_trace(c: &Cross, v: &Value) -> Result<Json<Value>, HallError> {
+    let db = &c.db;
+    let item = store::item_by_request(db, &d(v, "originHall"), &d(v, "requestId")).await?
+        .ok_or_else(|| HallError::not_found("No matching received dispatch"))?;
+    let mut attempts = Vec::new();
+    let mut issues = Vec::new();
+    if let Some(task) = &item.task_id {
+        let detail = get_task(db, task.clone()).await?;
+        let sessions = if detail.runtimes.iter().any(|r| r.external_session_id.is_some()) {
+            match &c.codeg {
+                Some(codeg) => tokio::time::timeout(Duration::from_secs(3),
+                    codeg.call("list_all_conversations", json!({}))).await.ok().and_then(Result::ok),
+                None => None,
+            }
+        } else { None };
+        issues = detail.issues;
+        for a in detail.attempts {
+            let rt = detail.runtimes.iter().find(|r| r.attempt_id == a.attempt_id);
+            let session = rt.and_then(|r| r.external_session_id.as_deref());
+            let agent = rt.and_then(|r| r.agent.as_deref());
+            let model = session.zip(agent).and_then(|(id, engine)| {
+                sessions.as_ref()?.as_array()?.iter().find(|r| r["external_id"] == id && r["agent_type"] == engine)?["model"].as_str()
+            });
+            attempts.push(json!({"attemptId": a.attempt_id, "member": member_name(db, &a.member_id).await,
+                "status": a.status, "session": session, "agent": agent, "sessionModel": model,
+                "cancelRequestedAt": rt.and_then(|r| r.cancel_requested_at), "cancelAckAt": rt.and_then(|r| r.cancel_ack_at),
+                "exitConfirmedAt": rt.and_then(|r| r.exit_confirmed_at),
+                "output": detail.results.iter().find(|r| r.attempt_id == a.attempt_id).map(|r| &r.body)}));
+        }
+    }
+    out(json!({"taskId": item.task_id, "status": item.status, "attempts": attempts, "issues": issues}))
 }
 
 async fn member_name(db: &DatabaseConnection, id: &str) -> String {
@@ -347,6 +382,14 @@ async fn mcp_op(
             let o = Outgoing {
                 origin_member: origin,
                 // A caller from Codeg has no working directory of its own to read files from.
+                origin_session: match &ctx {
+                    Some(run) => db.query_one(Statement::from_sql_and_values(DbBackend::Sqlite,
+                        "SELECT r.external_session_id FROM hall_task_runtime r JOIN hall_task_attempt a USING(attempt_id) WHERE a.task_id=? AND a.member_id=? ORDER BY a.attempt_number DESC LIMIT 1",
+                        vec![run.task_id.clone().into(), run.member_id.clone().into()])).await.map_err(store::storage)?
+                        .and_then(|row| row.try_get::<String>("", "external_session_id").ok()),
+                    None => headers.get("x-onehall-origin-session").and_then(|v| v.to_str().ok())
+                        .filter(|id| onehall_core::codeg::valid_session_id(id)).map(str::to_owned),
+                },
                 origin_cwd: ctx.as_ref().map(|c| c.cwd.clone()),
                 target_hall: d(&v, "targetHall"),
                 target_member: d(&v, "targetMember"),

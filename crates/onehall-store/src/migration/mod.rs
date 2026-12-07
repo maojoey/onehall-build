@@ -41,6 +41,7 @@ impl MigratorTrait for Migrator {
             Box::new(hall::cross::Migration),
             Box::new(hall::cross_ids::Migration),
             Box::new(hall::transfer::Migration),
+            Box::new(hall::dispatch_origin::Migration),
         ]
     }
 }
@@ -71,8 +72,8 @@ mod tests {
         let mut opts = ConnectOptions::new("sqlite::memory:");
         opts.max_connections(1).min_connections(1).sqlx_logging(false);
         let conn = Database::connect(opts).await.unwrap();
-        let total = Migrator::migrations().len() as u32;
-        Migrator::up(&conn, Some(total - 2)).await.unwrap();
+        let before_ids = Migrator::migrations().iter().position(|m| m.name() == "onehall_m20261202_000001_cross_ids").unwrap() as u32;
+        Migrator::up(&conn, Some(before_ids)).await.unwrap();
         for s in [
             "INSERT INTO hall_cross_peer(hall_id,name,credential_hash,enabled,created_at) VALUES('id-br2','br2','x',1,'t')",
             "INSERT INTO hall_cross_grant(grant_id,origin_hall,origin_member,enabled,revision,created_at,updated_at) VALUES('g1','br2','*',1,3,'t','t')",

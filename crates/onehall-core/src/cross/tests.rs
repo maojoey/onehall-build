@@ -224,6 +224,7 @@ async fn settle(halls: &[&Hall]) {
 fn out(to: &str, title: &str) -> Outgoing {
     Outgoing {
         origin_member: "boss".into(),
+        origin_session: None,
         origin_cwd: None,
         target_hall: to.into(),
         target_member: String::new(),

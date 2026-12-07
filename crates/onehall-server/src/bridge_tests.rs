@@ -198,3 +198,27 @@ async fn a_restart_flag_does_not_undo_a_joined_name() {
     crate::cross_api::startup_identity(&db, "host-box", "branch").await.unwrap();
     assert_eq!(store::identity(&db).await.unwrap().unwrap().name, "mac");
 }
+
+#[tokio::test]
+async fn dispatch_origin_is_saved_with_the_receipt_and_the_receiver_lookup_is_scoped() {
+    let w = world().await;
+    let token = onehall_core::codeg::bridge_token(w.data.path()).unwrap();
+    let response = w.http.post(format!("{}/mcp-api/dispatch", w.url)).bearer_auth(&token)
+        .header("x-onehall-origin-session", "external-session-one")
+        .json(&json!({"requestId":"trace-one","title":"trace","body":"test receipt","originSession":"ignored"}))
+        .send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    let repeated = w.http.post(format!("{}/mcp-api/dispatch", w.url)).bearer_auth(&token)
+        .header("x-onehall-origin-session", "another-session")
+        .json(&json!({"requestId":"trace-one","title":"retry","body":"retry"}))
+        .send().await.unwrap();
+    assert_eq!(repeated.status(), 200);
+    let (_, receipt) = w.post("/cross/status", OWNER, json!({"requestId":"trace-one"})).await;
+    assert_eq!(receipt["originSession"], "external-session-one");
+    let lookup = json!({"requestId":"trace-one","originHall":"hq"});
+    assert_eq!(w.post("/cross/received_trace", &token, lookup.clone()).await.0, 401);
+    assert_eq!(w.post("/cross/received_trace", OWNER, json!({"requestId":"trace-one","originHall":"other"})).await.0, 404);
+    let (code, trace) = w.post("/cross/received_trace", OWNER, lookup).await;
+    assert_eq!(code, 200, "{trace}");
+    assert!(trace["attempts"].as_array().unwrap().is_empty());
+}

@@ -84,11 +84,19 @@ async fn call(http: &reqwest::Client, tool: &str, args: &Value) -> Result<String
     let url = std::env::var("ONEHALL_MCP_URL").map_err(|_| "ONEHALL_MCP_URL is not set")?;
     let token = std::env::var("ONEHALL_MCP_TOKEN").map_err(|_| "ONEHALL_MCP_TOKEN is not set")?;
     let op = route(tool).filter(|_| !(codeg_mode() && tool == "hall_reply")).ok_or_else(|| format!("unknown tool {tool}"))?;
-    let res = http
+    let mut request = http
         .post(format!("{url}/mcp-api/{op}"))
         .bearer_auth(token)
-        .json(&camel(args))
-        .send()
+        .json(&camel(args));
+    if codeg_mode() && op == "dispatch" {
+        // Session attribution is optional metadata supplied by the launching host.
+        if let Some(id) = ["ONEHALL_ORIGIN_SESSION_ID", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID"]
+            .iter().find_map(|key| std::env::var(key).ok().filter(|id| !id.is_empty() && id.len() <= 128 &&
+                id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')))) {
+            request = request.header("x-onehall-origin-session", id);
+        }
+    }
+    let res = request.send()
         .await
         .map_err(|e| format!("the hall server is not reachable: {e}"))?;
     let status = res.status();

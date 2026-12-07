@@ -412,6 +412,27 @@ describe("tasks and files", () => {
     expect(calls.some((c) => c.path.endsWith("/cross/members") && JSON.stringify(c.body).includes("上海"))).toBe(false)
   })
 
+  it("traces a receipt by its origin and request id on the receiving hall", async () => {
+    const calls = serve((path) => {
+      const b = base(path)
+      if (b !== undefined) return b
+      if (path.endsWith("/cross/outbox")) return [{ requestId: "order-7", targetHall: "北京", title: "查回执",
+        originMember: "codeg", originSession: "source-3", status: "done", result: "已收回结果" }]
+      if (path.endsWith("/cross/identity")) return { name: "总堂" }
+      if (path.endsWith("/cross/received_trace")) return { taskId: "t-7", status: "done", issues: [], attempts: [{
+        attemptId: "a-1", member: "执行人", status: "succeeded", session: "session-2", sessionModel: "model-2", output: "实际输出" }] }
+      return []
+    })
+    render(<App />)
+    await userEvent.click(await screen.findByText("派活"))
+    await userEvent.click(await screen.findByRole("button", { name: "查回执" }))
+    expect(await screen.findByText("实际输出")).toBeInTheDocument()
+    expect(screen.getByText(/发起会话 source-3/)).toBeInTheDocument()
+    expect(screen.getByText(/session-2.*model-2/)).toBeInTheDocument()
+    expect(calls.find(c => c.path === url("北京", "cross", "received_trace"))?.body)
+      .toEqual({ requestId: "order-7", originHall: "总堂" })
+  })
+
   it("dispatch sends the finished uploads along", async () => {
     const calls = serve((p) => {
       const b = base(p)

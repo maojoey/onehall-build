@@ -42,6 +42,7 @@ pub const RESULT_CANCELLED_HERE: &str = "已被本堂取消";
 pub struct Outgoing {
     pub origin_member: String,
     /// Where relative file paths are read from (and the limit of them).
+    pub origin_session: Option<String>,
     pub origin_cwd: Option<PathBuf>,
     pub target_hall: String,
     pub target_member: String,
@@ -179,6 +180,9 @@ impl Engine {
         let me = self.me().await?;
         if let Some(id) = &o.request_id {
             if let Some(existing) = store::get_outbox(&self.db, id).await? {
+                if existing.origin_member != o.origin_member {
+                    return Err(invalid("Request id already in use"));
+                }
                 return Ok(existing);
             }
         }
@@ -230,6 +234,7 @@ impl Engine {
         envelope_valid(&env)?;
         let t = store::now();
         let mut row = Outbox {
+            origin_session: o.origin_session.clone(),
             request_id: request_id.clone(),
             origin_member: o.origin_member.clone(),
             target_hall: if local { me.name.clone() } else { target.clone() },
