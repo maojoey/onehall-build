@@ -314,6 +314,16 @@ type Grant = {
 export function Grants({ hall }: { hall: Hall }) {
   const { data, error, reload } = useLoad(() => call<Grant[]>(hall, "cross", "grants"), [hall])
   const [f, setF] = useState({ originHall: "", originMember: "", tier: "all" })
+  const halls = useLoad(() => call<HallInfo[]>(hall, "cross", "halls"), [hall])
+  const peers = (halls.data ?? []).filter((peer) => peer.name && !peer.self)
+  const peer = peers.find((item) => item.name === f.originHall)
+  const members = useLoad(async () => ({
+    peer: peer?.name,
+    rows: peer && peer.online !== false
+      ? await call<PeerMember[]>(hall, "cross", "members", { hall: peer.alias || peer.name })
+      : [],
+  }), [hall, peer?.name, peer?.alias, peer?.online])
+  const roster = members.data?.peer === peer?.name ? members.data?.rows ?? [] : []
   const live = (data ?? []).filter((g) => !g.revokedAt)
   return (
     <Page title="授权" desc="决定谁可以把活派到这个堂来。">
@@ -354,13 +364,22 @@ export function Grants({ hall }: { hall: Hall }) {
       <Card title="新增授权">
         <div className="form">
           <Field label="堂的名字">
-            <input placeholder="堂的名字" value={f.originHall} onChange={(e) => setF({ ...f, originHall: e.target.value })} />
+            <select aria-label="堂的名字" value={f.originHall} onChange={(e) => setF({ ...f, originHall: e.target.value, originMember: "" })}>
+              <option value="">选择堂</option>
+              {peers.map((item) => <option key={item.name} value={item.name}>{item.name}</option>)}
+            </select>
+            <Err text={halls.error} />
           </Field>
-          <Field label="成员" hint="留空表示该堂所有成员">
-            <input placeholder="成员（* 表示该堂所有成员）" value={f.originMember} onChange={(e) => setF({ ...f, originMember: e.target.value })} />
+          <Field label="成员" hint={peer?.online === false ? "该堂离线，暂时无法读取成员名单。" : undefined}>
+            <select aria-label="成员" disabled={!peer} value={f.originMember} onChange={(e) => setF({ ...f, originMember: e.target.value })}>
+              <option value="">{peer ? "选择成员" : "先选择堂"}</option>
+              <option value="*">所有成员</option>
+              {roster.map((member) => <option key={member.name} value={member.name}>{member.name}</option>)}
+            </select>
+            <Err text={members.error} />
           </Field>
           <Field label="权限">
-            <select value={f.tier} onChange={(e) => setF({ ...f, tier: e.target.value })}>
+            <select aria-label="权限" value={f.tier} onChange={(e) => setF({ ...f, tier: e.target.value })}>
               <option value="all">全部</option>
               <option value="workspace">工作区（仅 Codex）</option>
             </select>
@@ -370,8 +389,8 @@ export function Grants({ hall }: { hall: Hall }) {
           <Act
             primary
             label="授权"
-            disabled={!f.originHall}
-            run={() => call(hall, "cross", "grant", { ...f, originMember: f.originMember || "*" })}
+            disabled={!peer || !(f.originMember === "*" || roster.some((m) => m.name === f.originMember))}
+            run={() => call(hall, "cross", "grant", f)}
             done={() => {
               setF({ ...f, originHall: "", originMember: "" })
               reload()

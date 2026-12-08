@@ -122,3 +122,11 @@ it("keeps the identity active when the browser restores a page from its back-for
   document.title = "Restored - Codeg"
   await vi.waitFor(() => expect(document.title).toBe("01 IntelMac · Restored - Codeg"))
 })
+
+it.each([["00", "#991b1b"], ["01", "#27272a"], ["02", "#166534"], ["03", "#1e40af"]])("uses the assigned color for hall %s in the bar and tab icon", (number, color) => {
+  boot({ ...identity, number })
+  const bar = document.querySelector<HTMLElement>("#onehall-identity-bar")!
+  expect(bar.style.getPropertyValue("--onehall-color").toLowerCase()).toBe(color)
+  const icon = document.querySelector<HTMLLinkElement>("#onehall-identity-icon")!
+  expect(decodeURIComponent(icon.href).toLowerCase()).toContain(color)
+})

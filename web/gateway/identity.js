@@ -10,7 +10,9 @@
   // Stable across renames, reconnects and sorting; no machine addresses.
   let hash = 0
   for (const char of identity.hallId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
-  const color = ["#1e40af", "#065f46", "#6b21a8", "#9a3412", "#9f1239", "#155e75"][hash % 6]
+  // The gateway assigns these display numbers by stable hall ID.
+  const hallColors = new Map([["00", "#991B1B"], ["01", "#27272A"], ["02", "#166534"], ["03", "#1E40AF"]])
+  const color = hallColors.get(identity.number) ?? ["#1e40af", "#065f46", "#6b21a8", "#9a3412", "#9f1239", "#155e75"][hash % 6]
   const prefix = `${label} · `
   let observer, timer, sizeObserver, stopped = false, checking = false
 
@@ -21,6 +23,10 @@
     bar.setAttribute("role", "region")
     bar.setAttribute("aria-label", "当前机器")
     bar.style.setProperty("--onehall-color", color)
+    if (hallColors.has(identity.number)) {
+      document.documentElement.style.setProperty("--onehall-machine-accent", color)
+    }
+    if (identity.number === "01") bar.style.borderBottom = "1px solid #a1a1aa"
     const name = document.createElement("strong")
     name.textContent = `当前操作：${label}`
     name.title = `当前操作：${label}`

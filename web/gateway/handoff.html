@@ -8,6 +8,11 @@
 <script nonce="__ONEHALL_HANDOFF_NONCE__">
 (async () => {
   const ticket = location.hash.slice(1);
+  const params = new URLSearchParams(location.search);
+  const folder = params.get("folderId"), conversation = params.get("conversationId"), agent = params.get("agent");
+  const destination = /^\d+$/.test(folder) && /^\d+$/.test(conversation) && ["codex", "claude_code"].includes(agent)
+    ? "/workspace?" + new URLSearchParams({ folderId: folder, conversationId: conversation, agent })
+    : "/workspace";
   history.replaceState(null, "", location.pathname);
   try {
     if (!/^[a-f0-9]{32}$/.test(ticket)) throw new Error();
@@ -19,7 +24,7 @@
       body: JSON.stringify({ ticket }),
     });
     if (response.status !== 204) throw new Error();
-    location.replace("/workspace");
+    location.replace(destination);
   } catch {
     document.querySelector("p").textContent = "这次跳转已失效，请返回总堂重新打开。";
   }

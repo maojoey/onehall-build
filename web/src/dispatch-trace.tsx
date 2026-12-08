@@ -1,3 +1,4 @@
+import { OpenInCodeg } from "./session-link"
 import { branches, call, type Hall } from "./api"
 import { Card, engineLabel, Err, Refresh, StatusBadge, Time, useLoad, usePollWhile } from "./ui"
 
@@ -47,7 +48,8 @@ export function DispatchTrace({ hall, order, close }: { hall: Hall; order: Out; 
         receiver = peer.name
       }
     }
-    return call<ReceivedTrace>(receiver, "cross", "received_trace", { requestId: order.requestId, originHall: identity.name })
+    const result = await call<ReceivedTrace>(receiver, "cross", "received_trace", { requestId: order.requestId, originHall: identity.name })
+    return { ...result, receiver }
   }, [hall, order.requestId, order.status])
   // The sender can receive its stop receipt before the worker has finished exiting.
   usePollWhile(!trace.error && !!trace.data?.attempts.some(a =>
@@ -57,6 +59,7 @@ export function DispatchTrace({ hall, order, close }: { hall: Hall; order: Out; 
     <p>{order.title} · {order.requestId}</p>
     <p>发起者 {order.originMember ?? "未记录"} · 派给 {order.targetHall} / {order.targetMember || "堂主"}</p>
     <p>发起会话 {order.originSession ?? "未记录"}</p>
+    {order.originSession && <OpenInCodeg hall={hall} sessionId={order.originSession} label="打开发起会话" />}
     {order.parentItem && <p>上游队列项 {order.parentItem}</p>}
     {order.cancelRequested && <p>发送端已请求叫停</p>}
     <p>发送端状态 <StatusBadge status={order.status} /></p>
@@ -69,6 +72,7 @@ export function DispatchTrace({ hall, order, close }: { hall: Hall; order: Out; 
         <h3>{a.member} · <StatusBadge status={a.status} /></h3>
         <p>执行尝试 {a.attemptId}</p>
         <p>执行会话 {a.session ?? "未记录"} · 引擎 {a.agent ? engineLabel(a.agent) : "未记录"} · 会话记录的模型 {a.sessionModel || "未记录"}</p>
+        {a.session && a.agent && <OpenInCodeg hall={trace.data!.receiver} agent={a.agent} sessionId={a.session} running={!a.exitConfirmedAt} label="打开执行会话" />}
         {a.cancelRequestedAt && <p>执行端收到取消请求 <Time at={a.cancelRequestedAt} /></p>}
         {a.cancelAckAt && <p>执行端确认取消 <Time at={a.cancelAckAt} /></p>}
         {a.exitConfirmedAt && <p>执行进程已退出 <Time at={a.exitConfirmedAt} /></p>}

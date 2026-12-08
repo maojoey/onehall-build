@@ -161,6 +161,15 @@ pub fn no_codeg_link(agent: &str, session_id: &str) -> SessionLink {
     }
 }
 
+fn ready_link(agent: &str, session: &str, folder: i64, conversation: i64) -> SessionLink {
+    SessionLink {
+        deep_link: Some(format!("codeg://session/{session}")),
+        web_path: Some(format!("/workspace?folderId={folder}&conversationId={conversation}&agent={agent}")),
+        state: "ready",
+        reason: String::new(),
+    }
+}
+
 /// A Codeg conversation row of this session, if there is one.
 fn find_row(rows: &Value, agent: &str, session: &str) -> Option<(i64, i64)> {
     rows.as_array()?.iter().find(|r| r["agent_type"] == agent && r["external_id"] == session).and_then(|r| Some((r["folder_id"].as_i64()?, r["id"].as_i64()?)))
@@ -203,6 +212,26 @@ impl Codeg {
         serde_json::from_str(&text).map_err(|e| format!("Codeg {command}: unreadable answer: {e}"))
     }
 
+    /// A sender receipt records an external ID but can lack an engine. Only
+    /// link a unique, already indexed conversation on the originating hall.
+    pub async fn origin_session_link(&self, session: &str) -> SessionLink {
+        if !valid_session_id(session) {
+            return link("bad_session_id", "invalid session id");
+        }
+        let rows = match self.call("list_all_conversations", json!({"includeChildren": true})).await {
+            Ok(rows) => rows,
+            Err(e) => return link("unreachable", e),
+        };
+        let Some(rows) = rows.as_array() else { return link("unreachable", "invalid conversation list"); };
+        let mut matches = rows.iter().filter(|row| row["external_id"] == session);
+        let Some(row) = matches.next() else { return link("unknown_session", "session not indexed"); };
+        if matches.next().is_some() { return link("unknown_session", "ambiguous session id"); }
+        match (row["agent_type"].as_str(), row["folder_id"].as_i64(), row["id"].as_i64()) {
+            (Some(agent), Some(folder), Some(id)) if APPS.contains(&agent) => ready_link(agent, session, folder, id),
+            _ => link("unknown_session", "session has no supported conversation"),
+        }
+    }
+
     /// Find the Codeg conversation of an agent session, asking Codeg to
     /// import the session first when Codeg has no row for it (its parsers
     /// read the session files; the import only adds a row, and the folder of
@@ -229,12 +258,7 @@ impl Codeg {
         }
         .await;
         match found {
-            Ok(Some((folder, conversation))) => SessionLink {
-                deep_link,
-                web_path: Some(format!("/workspace?folderId={folder}&conversationId={conversation}&agent={agent}")),
-                state: "ready",
-                reason: String::new(),
-            },
+            Ok(Some((folder, conversation))) => ready_link(agent, session_id, folder, conversation),
             Ok(None) => SessionLink {
                 deep_link: None,
                 web_path: None,
@@ -430,8 +454,13 @@ mod tests {
         assert_eq!(first.deep_link.as_deref(), Some("codeg://session/11111111-aaaa"));
         assert_eq!(first.web_path.as_deref(), Some("/workspace?folderId=3&conversationId=7&agent=claude_code"));
         assert_eq!(fake.writes.lock().unwrap().len(), 1, "one import");
+        assert_eq!(codeg.origin_session_link("11111111-aaaa").await, first);
+        assert_eq!(codeg.origin_session_link("missing").await.state, "unknown_session");
         // The row is there now: no second import.
         assert_eq!(codeg.session_link("claude_code", "11111111-aaaa").await.state, "ready");
+        assert_eq!(fake.writes.lock().unwrap().len(), 1);
+        fake.conversations.lock().unwrap().push(json!({"id": 8, "folder_id": 4, "agent_type": "codex", "external_id": "11111111-aaaa"}));
+        assert_eq!(codeg.origin_session_link("11111111-aaaa").await.state, "unknown_session");
         assert_eq!(fake.writes.lock().unwrap().len(), 1);
         // A session Codeg's parsers do not see, a bad id, another agent.
         assert_eq!(codeg.session_link("codex", "zzzz").await.state, "unknown_session");

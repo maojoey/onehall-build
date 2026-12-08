@@ -235,6 +235,13 @@ async fn owner_op(
         "received_trace" => received_trace(&c, &v).await,
         // Where a run's agent session opens in Codeg. Never an error for a
         // Codeg that is missing or down: the answer says so in `state`.
+        "origin_session_link" => {
+            let id = d(&v, "sessionId");
+            match &c.codeg {
+                Some(codeg) => out(codeg.origin_session_link(&id).await),
+                None => out(serde_json::json!({"state":"not_configured","reason":"Codeg is not configured","deepLink":null,"webPath":null})),
+            }
+        }
         "codeg_session" => {
             let (agent, session) = (d(&v, "agent"), d(&v, "sessionId"));
             match &c.codeg {

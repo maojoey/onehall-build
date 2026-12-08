@@ -86,6 +86,8 @@ describe("signed in", () => {
     return serve((p) => {
       if (p === "/_hall/auth/me") return { hall: null, branch: null }
       if (p === "/_hall/gateway/branches") return branches
+      if (p.endsWith("/cross/halls")) return branches.branches
+      if (p.endsWith("/cross/members")) return [{ name: "小青" }]
       if (p.endsWith("/cross/grants"))
         return [{ grantId: "g1", originHall: "北京", originMember: "*", tier: "workspace", revision: 1, revokedAt: null }]
       return []
@@ -128,7 +130,11 @@ describe("signed in", () => {
     render(<App />)
     await userEvent.click(await screen.findByText("授权"))
     expect(await screen.findByText("工作区")).toBeInTheDocument()
-    await userEvent.type(screen.getByPlaceholderText("堂的名字"), "上海")
+    await userEvent.selectOptions(screen.getByDisplayValue("选择堂"), "北京")
+    await userEvent.selectOptions(screen.getByDisplayValue("选择成员"), await screen.findByRole("option", { name: "小青" }))
+    await userEvent.selectOptions(screen.getByDisplayValue("北京"), "上海")
+    expect(screen.getAllByRole("button", { name: "授权" }).at(-1)).toBeDisabled()
+    await userEvent.selectOptions(screen.getByDisplayValue("选择成员"), "*")
     await userEvent.selectOptions(screen.getByDisplayValue("全部"), "workspace")
     await userEvent.click(screen.getAllByRole("button", { name: "授权" }).at(-1)!)
     await waitFor(() =>
@@ -419,8 +425,11 @@ describe("tasks and files", () => {
       if (path.endsWith("/cross/outbox")) return [{ requestId: "order-7", targetHall: "北京", title: "查回执",
         originMember: "codeg", originSession: "source-3", status: "done", result: "已收回结果" }]
       if (path.endsWith("/cross/identity")) return { name: "总堂" }
+      if (path.endsWith("/cross/origin_session_link") || path.endsWith("/cross/codeg_session")) {
+        return { state: "unknown_session", webPath: null, deepLink: null }
+      }
       if (path.endsWith("/cross/received_trace")) return { taskId: "t-7", status: "done", issues: [], attempts: [{
-        attemptId: "a-1", member: "执行人", status: "succeeded", session: "session-2", sessionModel: "model-2", output: "实际输出" }] }
+        attemptId: "a-1", member: "执行人", status: "succeeded", session: "session-2", agent: "codex", exitConfirmedAt: "2026-12-07T00:00:00Z", sessionModel: "model-2", output: "实际输出" }] }
       return []
     })
     render(<App />)
@@ -429,6 +438,10 @@ describe("tasks and files", () => {
     expect(await screen.findByText("实际输出")).toBeInTheDocument()
     expect(screen.getByText(/发起会话 source-3/)).toBeInTheDocument()
     expect(screen.getByText(/session-2.*model-2/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "打开发起会话" }))
+    expect(calls.find(c => c.path === url(null, "cross", "origin_session_link"))?.body).toEqual({ sessionId: "source-3" })
+    await userEvent.click(screen.getByRole("button", { name: "打开执行会话" }))
+    expect(calls.find(c => c.path === url("北京", "cross", "codeg_session"))?.body).toEqual({ agent: "codex", sessionId: "session-2" })
     expect(calls.find(c => c.path === url("北京", "cross", "received_trace"))?.body)
       .toEqual({ requestId: "order-7", originHall: "总堂" })
   })
