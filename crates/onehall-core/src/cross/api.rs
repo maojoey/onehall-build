@@ -54,7 +54,7 @@ impl Engine {
     pub async fn halls(&self) -> Result<Value, HallError> {
         let me = self.me().await?;
         let online = self.net.online();
-        let mut halls: Vec<Value> = vec![json!({"name": me.name, "self": true, "online": true})];
+        let mut halls: Vec<Value> = vec![json!({"hallId": me.hall_id, "name": me.name, "self": true, "online": true})];
         if me.role == "hq" {
             for p in store::list_peers(&self.db).await?.into_iter().filter(|p| p.enabled) {
                 halls.push(json!({"hallId": p.hall_id, "name": p.name, "self": false, "online": online.contains(&p.name)}));

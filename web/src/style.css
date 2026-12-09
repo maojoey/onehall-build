@@ -241,3 +241,15 @@ details.adv > .card-body { padding-top: 0; }
 a.dl { color: var(--info); text-decoration: none; font-size: 13px; }
 a.dl:hover { text-decoration: underline; }
 .files-list { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+
+.map-halls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 1rem; }
+.map-halls section, .map-edge { border: 1px solid var(--border); border-radius: .5rem; padding: .75rem; }
+.map-halls h3 { margin: 0; }
+.map-members { margin: .5rem 0 0; padding-inline-start: 1.2rem; }
+.map-edge { display: grid; width: 100%; grid-template-columns: 1fr minmax(0, 1.5fr) 1fr; gap: .5rem; align-items: center; margin-block: .4rem; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.map-edge[aria-pressed=true] { outline: 2px solid currentColor; }
+.map-task { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+
+.project-drop { min-height: 7rem; padding: 1rem; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
+.project-cards { display: flex; flex-wrap: wrap; gap: .75rem; list-style: none; padding: 0; }
+.project-cards li { padding: .75rem; border-radius: var(--radius); background: var(--surface-2); }

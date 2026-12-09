@@ -717,17 +717,12 @@ pub async fn intake(
     let t = now();
     let item_id = uuid();
     let tx = db.begin().await.map_err(storage)?;
-    let position: i64 = tx
-        .query_one(sql("SELECT COALESCE(MAX(position),0)+1 AS p FROM hall_cross_queue", vec![]))
-        .await
-        .map_err(storage)?
-        .ok_or_else(|| storage("position"))?
-        .try_get("", "p")
-        .map_err(storage)?;
+    // Compute the next position in the first write, so concurrent outbox writes
+    // cannot invalidate a deferred SQLite read snapshot before the insert.
     tx.execute(sql(
         "INSERT INTO hall_cross_queue(item_id,origin_hall,origin_member,request_id,hops,mode,target_member,\
          title,body,files,parent_item,position,status,revision,tier,files_pending,created_at,updated_at) \
-         VALUES(?,?,?,?,?,?,?,?,?,'[]',NULL,?,'queued',1,?,?,?,?)",
+         VALUES(?,?,?,?,?,?,?,?,?,'[]',NULL,(SELECT COALESCE(MAX(position),0)+1 FROM hall_cross_queue),'queued',1,?,?,?,?)",
         vec![
             item_id.clone().into(),
             env.origin_hall.clone().into(),
@@ -738,7 +733,6 @@ pub async fn intake(
             target.into(),
             env.title.trim().into(),
             env.body.clone().into(),
-            position.into(),
             tier.clone().into(),
             (env.files.len() as i64).into(),
             t.clone().into(),

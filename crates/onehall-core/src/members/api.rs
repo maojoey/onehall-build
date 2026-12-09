@@ -16,6 +16,32 @@ pub mod web {
     use crate::api::AppState;
 
     #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub struct AttachProject {
+        member_id: String,
+        project_id: i32,
+        expected_revision: i64,
+    }
+
+    pub async fn attach_project(
+        Extension(state): Extension<Arc<AppState>>, Json(p): Json<AttachProject>,
+    ) -> Result<Json<HallMember>, HallError> {
+        super::super::projects::attach(&state.db.conn, p.member_id, p.project_id, p.expected_revision)
+            .await.map(Json).map_err(Into::into)
+    }
+
+    pub async fn project_presets(
+        Extension(state): Extension<Arc<AppState>>,
+    ) -> Result<Json<Vec<serde_json::Value>>, HallError> {
+        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+        use onehall_store::entities::assistant::{Entity, Column};
+        let rows = Entity::find().filter(Column::Enabled.eq(true)).filter(Column::DeletedAt.is_null())
+            .filter(Column::AgentType.is_in(["codex", "claude_code"])).order_by_asc(Column::Name)
+            .all(&state.db.conn).await.map_err(super::super::MemberError::Database)?;
+        Ok(Json(rows.into_iter().map(|r| serde_json::json!({"uid":r.uid, "name":r.name, "engine":r.agent_type})).collect()))
+    }
+
+    #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     pub struct RegisterParams {
         draft: RegisterMemberDraft,

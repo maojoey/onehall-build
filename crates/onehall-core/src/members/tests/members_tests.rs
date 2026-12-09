@@ -687,3 +687,31 @@ async fn additive_project_migration_preserves_preexisting_members() {
     assert_eq!(list(&server).await, vec![original]);
 }
 
+
+#[tokio::test]
+async fn canvas_retries_preserve_member_configuration_and_other_projects() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = fresh_in_memory_db().await;
+    let a = folder_service::add_folder(&db.conn, "/alpha").await.unwrap();
+    let b = folder_service::add_folder(&db.conn, "/beta").await.unwrap();
+    let template = preset(&db.conn, "codex", true).await;
+    preset(&db.conn, "codex", false).await;
+    let srv = server(db, dir.path());
+    let mut input = draft(&member_dir(dir.path(), "workspace"));
+    input["assistantUid"] = json!(template.uid);
+    let before = register(&srv, input).await.json::<Value>();
+    let api = "/api/hall_attach_member_project";
+    let mut data = json!({"memberId":before["memberId"], "expectedRevision":before["revision"], "projectId":a.id});
+    assert_eq!(srv.post(api).json(&data).await.status_code(), 401);
+    let result = srv.post(api).add_header("authorization", TEST_AUTH).json(&data).await.json::<Value>();
+    assert_eq!(result["projectId"], a.id);
+    for key in ["cwd","assistantUid","assistantRevision","enabled","role","engine"] {
+        assert_eq!(before[key], result[key]);
+    }
+    assert_eq!(srv.post(api).add_header("authorization", TEST_AUTH).json(&data).await.json::<Value>(), result);
+    data["projectId"] = json!(b.id);
+    assert_eq!(srv.post(api).add_header("authorization", TEST_AUTH).json(&data).await.status_code(), 409);
+    let choices = srv.post("/api/hall_project_presets").add_header("authorization", TEST_AUTH)
+        .json(&json!({})).await.json::<Vec<Value>>();
+    assert_eq!(choices, vec![json!({"uid":template.uid,"engine":"codex","name":template.name})]);
+}

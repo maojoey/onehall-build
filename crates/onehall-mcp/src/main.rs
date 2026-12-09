@@ -80,7 +80,21 @@ fn camel(args: &Value) -> Value {
     Value::Object(out)
 }
 
-async fn call(http: &reqwest::Client, tool: &str, args: &Value) -> Result<String, String> {
+fn valid_session_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128 &&
+        id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+fn origin_session(meta: &Value) -> Option<String> {
+    // Codex can reuse an MCP process across threads. Attribution belongs to this call.
+    if let Some(id) = meta.get("threadId") {
+        return id.as_str().filter(|s| valid_session_id(s)).map(str::to_owned);
+    }
+    ["ONEHALL_ORIGIN_SESSION_ID", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID"]
+        .iter().find_map(|key| std::env::var(key).ok().filter(|id| valid_session_id(id)))
+}
+
+async fn call(http: &reqwest::Client, tool: &str, args: &Value, meta: &Value) -> Result<String, String> {
     let url = std::env::var("ONEHALL_MCP_URL").map_err(|_| "ONEHALL_MCP_URL is not set")?;
     let token = std::env::var("ONEHALL_MCP_TOKEN").map_err(|_| "ONEHALL_MCP_TOKEN is not set")?;
     let op = route(tool).filter(|_| !(codeg_mode() && tool == "hall_reply")).ok_or_else(|| format!("unknown tool {tool}"))?;
@@ -89,10 +103,7 @@ async fn call(http: &reqwest::Client, tool: &str, args: &Value) -> Result<String
         .bearer_auth(token)
         .json(&camel(args));
     if codeg_mode() && op == "dispatch" {
-        // Session attribution is optional metadata supplied by the launching host.
-        if let Some(id) = ["ONEHALL_ORIGIN_SESSION_ID", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID"]
-            .iter().find_map(|key| std::env::var(key).ok().filter(|id| !id.is_empty() && id.len() <= 128 &&
-                id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')))) {
+        if let Some(id) = origin_session(meta) {
             request = request.header("x-onehall-origin-session", id);
         }
     }
@@ -129,7 +140,7 @@ async fn handle(http: &reqwest::Client, msg: &Value) -> Option<Value> {
         "tools/list" => json!({"tools": tools_for(codeg_mode())}),
         "tools/call" => {
             let name = msg["params"]["name"].as_str().unwrap_or("");
-            match call(http, name, &msg["params"]["arguments"]).await {
+            match call(http, name, &msg["params"]["arguments"], &msg["params"]["_meta"]).await {
                 Ok(text) => json!({"content": [{"type": "text", "text": text}]}),
                 Err(e) => json!({"isError": true, "content": [{"type": "text", "text": e}]}),
             }
@@ -164,6 +175,16 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attribution_is_scoped_to_the_current_tool_call() {
+        for id in ["thread-one", "thread-two", "thread-one"] {
+            assert_eq!(origin_session(&json!({"threadId": id})).as_deref(), Some(id));
+        }
+        for id in [json!(false), json!(""), json!("bad\nid"), json!("x".repeat(129))] {
+            assert_eq!(origin_session(&json!({"threadId": id})), None);
+        }
+    }
 
     #[test]
     fn every_listed_tool_has_a_route_and_the_seven_names_are_stable() {

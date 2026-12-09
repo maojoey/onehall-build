@@ -63,3 +63,21 @@ pub async fn hall_list_member_projects_core(
         })
         .map_err(|error| MemberError::Database(error).into())
 }
+
+/// Attaching from the canvas cannot reassign a member or refresh its preset.
+pub(super) async fn attach(db: &DatabaseConnection, member_id: String, project_id: i32, revision: i64)
+    -> Result<super::HallMember, MemberError> {
+    use super::entity::{Entity, Column};
+    use sea_orm::{TransactionTrait, sea_query::Expr};
+    validate_project(db, Some(project_id)).await?;
+    let tx = db.begin().await?;
+    Entity::update_many().filter(Column::MemberId.eq(&member_id)).filter(Column::Revision.eq(revision))
+        .filter(Column::ProjectId.is_null())
+        .col_expr(Column::ProjectId, Expr::value(project_id))
+        .col_expr(Column::Revision, Expr::col(Column::Revision).add(1))
+        .col_expr(Column::UpdatedAt, Expr::value(chrono::Utc::now())).exec(&tx).await?;
+    let row = Entity::find_by_id(member_id).one(&tx).await?.ok_or(MemberError::NotFound)?;
+    if row.project_id != Some(project_id) { return Err(MemberError::RevisionConflict); }
+    tx.commit().await?;
+    Ok(row)
+}

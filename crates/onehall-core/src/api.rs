@@ -84,6 +84,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/hall_list_members", post(members::hall_list_members))
         .route("/hall_update_member", post(members::hall_update_member))
         .route("/hall_set_member_enabled", post(members::hall_set_member_enabled))
+        .route("/hall_attach_member_project", post(members::attach_project))
+        .route("/hall_project_presets", post(members::project_presets))
         .route("/hall_list_member_projects", post(members::hall_list_member_projects))
         .route("/hall_save_member_snapshot", post(members::hall_save_member_snapshot))
         .route("/hall_list_member_snapshots", post(members::hall_list_member_snapshots))

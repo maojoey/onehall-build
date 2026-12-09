@@ -580,7 +580,12 @@ impl Engine {
             .db
             .query_all(Statement::from_string(
                 DbBackend::Sqlite,
-                "SELECT member_id,name,role,engine FROM hall_member WHERE enabled=1 ORDER BY name".to_owned(),
+                "SELECT m.member_id,m.name,m.role,m.engine,
+                    (SELECT t.status FROM hall_task t WHERE t.member_id=m.member_id
+                     AND t.status IN ('queued','starting','running','awaiting_permission','cancel_requested')
+                     ORDER BY CASE t.status WHEN 'awaiting_permission' THEN 0 WHEN 'running' THEN 1
+                              WHEN 'cancel_requested' THEN 2 WHEN 'starting' THEN 3 ELSE 4 END LIMIT 1) AS task_status
+                 FROM hall_member m WHERE m.enabled=1 ORDER BY m.name".to_owned(),
             ))
             .await
             .map_err(store::storage)?;
@@ -590,6 +595,7 @@ impl Engine {
                 let id: String = r.try_get("", "member_id").unwrap_or_default();
                 json!({
                     "memberId": id,
+                    "activity": r.try_get::<Option<String>>("", "task_status").unwrap_or_default().unwrap_or_else(|| "idle".into()),
                     "name": r.try_get::<String>("", "name").unwrap_or_default(),
                     "role": r.try_get::<String>("", "role").unwrap_or_default(),
                     "engine": r.try_get::<String>("", "engine").unwrap_or_default(),
