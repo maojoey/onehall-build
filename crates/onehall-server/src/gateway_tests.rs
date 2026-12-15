@@ -75,6 +75,13 @@ async fn fake_codeg(seen: Arc<Seen>) -> String {
                 async move { (StatusCode::FOUND, [(header::LOCATION, format!("{b}/landing"))]).into_response() }
             }),
         )
+        .route("/api/personal_agent_bots", post(|h: HeaderMap| async move {
+            if !token_ok(&h) { return StatusCode::UNAUTHORIZED.into_response(); }
+            axum::Json(json!([
+                {"kind":"worker","name":"备用"},
+                {"kind":"primary","name":"主助手","persona":"private"}
+            ])).into_response()
+        }))
         .route(
             "/api/echo",
             post(|h: HeaderMap, body: String| async move {
@@ -600,6 +607,21 @@ async fn a_branch_is_reached_through_its_own_link_with_its_own_token() {
     assert_eq!(client().post(url("/_hall/b/br/api/ping")).send().await.unwrap().status(), 401);
     // A name nobody registered.
     assert_eq!(client().post(url("/_hall/b/nobody/api/ping")).header("cookie", &cookie).send().await.unwrap().status(), 404);
+}
+
+#[tokio::test]
+async fn machine_map_reads_only_the_primary_name_through_the_selected_hall() {
+    let w = world(true).await;
+    let cookie = login(&w).await;
+    let url = format!("http://{}/_hall/gateway/primary_assistant", w.hq);
+    for branch in [None, Some("br")] {
+        let response = client().post(&url).header("cookie", &cookie)
+            .json(&json!({ "branch": branch })).send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.json::<Value>().await.unwrap(), json!({"name":"主助手"}));
+    }
+    assert_eq!(client().post(&url).json(&json!({})).send().await.unwrap().status(), 401);
+    assert_eq!(client().post(&url).header("cookie", cookie).json(&json!({"branch":"missing"})).send().await.unwrap().status(), 404);
 }
 
 #[tokio::test]

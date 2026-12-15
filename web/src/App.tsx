@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react"
 import {
-  ExternalLink, FolderOpen, Inbox, KeyRound, ListChecks, LogOut, Menu, Network, ScrollText, Send, Users,
+  LayoutDashboard, ExternalLink, FolderOpen, Inbox, KeyRound, ListChecks, LogOut, Menu, Network, ScrollText, Send, Users,
 } from "lucide-react"
 import * as api from "./api"
 import { Branches } from "./branches"
 import { AuditLog, Dispatch, Grants, Queue, Team } from "./cross"
 import { Projects } from "./projects"
-import { TeamMap } from "./team-map"
+import { Overview, TeamMap } from "./team-map"
 import { Exchange } from "./exchange"
 import { Members } from "./members"
 import { Tasks } from "./tasks"
@@ -14,6 +14,7 @@ import { Err, Field, message } from "./ui"
 import { codegReturn } from "./navigation"
 
 const PAGES = [
+  ["overview", "各堂概览", LayoutDashboard],
   ["members", "成员", Users],
   ["tasks", "任务", ListChecks],
   ["queue", "收到的活", Inbox],
@@ -135,6 +136,7 @@ function Shell({ out }: { out: () => void }) {
   }, [])
 
   const View = {
+    overview: Overview,
     members: Members,
     tasks: Tasks,
     queue: Queue,
@@ -248,7 +250,7 @@ function Shell({ out }: { out: () => void }) {
       <main className="content">
         <Err text={err} />
         {/* A new key per hall so nothing from the other hall lingers. */}
-        {hallId === null || selected?.online ? (
+        {page === "overview" || hallId === null || selected?.online ? (
           <View key={hall ?? ""} hall={hall} />
         ) : list ? (
           <p className="sub">{selected ? "分堂离线" : "分堂不存在或已停用"}</p>

@@ -192,7 +192,8 @@ impl QueueHost {
             DbBackend::Sqlite,
             "INSERT INTO hall_task_attempt(attempt_id,submission_id,task_id,\
                 member_id,snapshot_id,snapshot_version,attempt_number,status,\
-                revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'queued',1,\
+                revision,cross_child,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'queued',1,\
+                (SELECT cross_child FROM hall_task WHERE task_id=?),
                 ?,?)",
             vec![
                 attempt.clone().into(),
@@ -202,6 +203,7 @@ impl QueueHost {
                 task.snapshot_id.into(),
                 task.snapshot_version.into(),
                 number.into(),
+                id.clone().into(),
                 now.into(),
                 now.into(),
             ],
@@ -307,13 +309,14 @@ impl QueueHost {
                 d WHERE d.attempt_id=a.attempt_id) AND NOT EXISTS(SELECT 1 FROM \
                 hall_task_attempt b LEFT JOIN hall_task_dispatch bd ON \
                 bd.attempt_id=b.attempt_id WHERE b.member_id=a.member_id AND \
+                (a.cross_child=0 OR b.cross_child=0 OR b.status='interrupted') AND \
                 (b.status IN ('starting','running','awaiting_permission',\
                 'cancel_requested') OR (b.status='interrupted' AND \
                 bd.review_required=1))) AND (SELECT COUNT(*) FROM \
                 hall_task_attempt c LEFT JOIN hall_task_dispatch cd ON \
                 cd.attempt_id=c.attempt_id WHERE c.status IN ('starting',\
                 'running','awaiting_permission','cancel_requested') OR \
-                (c.status='interrupted' AND cd.review_required=1)) < ? ORDER BY \
+                (c.status='interrupted' AND cd.review_required=1)) < CASE WHEN a.cross_child=1 THEN MIN(?,5) ELSE ? END ORDER BY \
                 a.created_at,a.attempt_id LIMIT 1"
                 ),
                 vec![
@@ -322,6 +325,7 @@ impl QueueHost {
                     now.into(),
                     task.map(str::to_owned).into(),
                     task.map(str::to_owned).into(),
+                    self.max_active.into(),
                     self.max_active.into(),
                 ],
             ))

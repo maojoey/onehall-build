@@ -214,12 +214,12 @@ async fn authenticated_controls_dispatch_exact_task_cancel_recover_and_reopen_wi
     assert_eq!(f.starts.load(Ordering::SeqCst), 1);
 }
 #[test]
-fn team_concurrency_defaults_to_two_and_ignores_out_of_range_values() {
-    assert_eq!(concurrency_from(None), 2);
+fn team_concurrency_defaults_to_five_and_ignores_out_of_range_values() {
+    assert_eq!(concurrency_from(None), 5);
     assert_eq!(concurrency_from(Some(" 3 ")), 3);
     assert_eq!(concurrency_from(Some("1")), 1);
     for bad in ["0", "9", "-1", "two", ""] {
-        assert_eq!(concurrency_from(Some(bad)), 2, "{bad}");
+        assert_eq!(concurrency_from(Some(bad)), 5, "{bad}");
     }
 }
 
@@ -491,4 +491,28 @@ async fn a_waiting_task_that_is_cancelled_never_starts() {
     tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
     assert_eq!(f.starts.load(Ordering::SeqCst), 1);
     assert_eq!(get_task(c.co.database(), first).await.unwrap().task.status, "cancelled");
+}
+
+#[tokio::test]
+async fn five_cross_children_of_one_default_worker_have_distinct_runtime_sessions() {
+    use crate::cross::runner::{ControllerRunner, Runner};
+    let (dir, original, api, fake) = setup(true).await;
+    let control = Controller::with_concurrency(original.database().clone(), fake.clone(),
+        Arc::default(), Arc::new(FakeHost::default()), 5).unwrap();
+    let runner = ControllerRunner::new(control.clone());
+    let (member, _) = fixture(&api, dir.path(), "receiver").await;
+    let id = member["memberId"].as_str().unwrap();
+    value(post(&api, "hall_set_member_enabled", json!({"memberId":id,"enabled":true})).await);
+    assert_eq!(runner.default_worker().await.unwrap().as_deref(), Some(id));
+    let mut sessions = std::collections::HashSet::new();
+    let mut attempts = std::collections::HashSet::new();
+    for _ in 0..5 {
+        let task = runner.start_child(id, "并发验收", "返回当前任务的回执", "all").await.unwrap();
+        let detail = get_task(control.database(), task).await.unwrap();
+        assert_eq!(detail.task.status, "running");
+        let run = detail.runtimes.last().unwrap();
+        assert!(sessions.insert(run.external_session_id.as_deref().unwrap().to_owned()));
+        assert!(attempts.insert(run.attempt_id.clone()));
+    }
+    assert_eq!(fake.starts.load(Ordering::SeqCst), 5);
 }

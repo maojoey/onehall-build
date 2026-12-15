@@ -41,6 +41,7 @@ impl MigratorTrait for Migrator {
             Box::new(hall::cross::Migration),
             Box::new(hall::cross_ids::Migration),
             Box::new(hall::transfer::Migration),
+            Box::new(hall::cross_children::Migration),
         ]
     }
 }

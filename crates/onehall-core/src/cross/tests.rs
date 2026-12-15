@@ -351,25 +351,32 @@ async fn send_is_idempotent_by_request_id_and_a_duplicate_does_not_queue_twice()
 }
 
 #[tokio::test]
-async fn a_busy_head_keeps_new_work_in_order_and_runs_one_at_a_time() {
+async fn five_jobs_get_separate_runs_and_the_sixth_waits_for_a_slot() {
     let (hq, br) = pair().await;
     store::grant(&br.db, "hq", None, None).await.unwrap();
-    for n in 1..=3 {
+    for n in 1..=6 {
         let mut o = out("br", &format!("job {n}"));
         o.request_id = Some(format!("j{n}"));
         hq.engine.dispatch(o).await.unwrap();
         settle(&[&hq, &br]).await;
     }
-    assert_eq!(br.fake.started.lock().unwrap().len(), 1, "only the first runs");
+    assert_eq!(br.fake.started.lock().unwrap().len(), 5, "five separate runs");
     let items = store::list_items(&br.db, true, 10).await.unwrap();
-    assert_eq!(items.iter().map(|i| i.status.as_str()).collect::<Vec<_>>(), ["running", "queued", "queued"]);
-    // The first ends; the next one starts, never two together.
+    assert_eq!(items.iter().map(|i| i.status.as_str()).collect::<Vec<_>>(), ["running", "running", "running", "running", "running", "queued"]);
+    // Finishing one task releases one slot.
     br.fake.states.lock().unwrap().insert("task-1".into(), RunState::Ended { end: End::Done, text: "ok".into() });
     settle(&[&hq, &br]).await;
-    assert_eq!(br.fake.started.lock().unwrap().len(), 2);
-    assert!(br.fake.started.lock().unwrap()[1].2.contains("job 2"));
+    assert_eq!(br.fake.started.lock().unwrap().len(), 6);
+    assert!(br.fake.started.lock().unwrap()[5].2.contains("job 6"));
     assert_eq!(hq.engine.status("j1").await.unwrap().status, "done");
     assert_eq!(hq.engine.status("j1").await.unwrap().result, "ok");
+    hq.engine.cancel_sent("j3").await.unwrap();
+    settle(&[&hq, &br]).await;
+    assert_eq!(br.fake.cancelled.lock().unwrap().as_slice(), ["task-3"]);
+    assert_eq!(hq.engine.status("j3").await.unwrap().status, "stopped_by_sender");
+    for id in ["j2", "j4", "j5", "j6"] {
+        assert_eq!(hq.engine.status(id).await.unwrap().status, "running");
+    }
 }
 
 #[tokio::test]
@@ -390,14 +397,16 @@ async fn queue_edits_need_the_current_revision_and_moves_change_the_order() {
     assert!(store::edit_item(&br.db, &ids[0].item_id, ids[0].revision, "x", "y").await.is_err());
     let paused = store::set_item_paused(&br.db, &ids[1].item_id, ids[1].revision, true).await.unwrap();
     assert_eq!(paused.status, "paused");
-    // A paused item is not started; the others are (one per head).
+    // A paused item is not started; the others start independently.
     br.engine.tick().await.unwrap();
     let started = br.fake.started.lock().unwrap().clone();
-    assert_eq!(started.len(), 1);
+    assert_eq!(started.len(), 2);
     assert!(started[0].2.contains("b"), "{started:?}");
     let resumed = store::set_item_paused(&br.db, &ids[1].item_id, paused.revision, false).await.unwrap();
     assert_eq!(resumed.status, "queued");
-    let cancelled = br.engine.owner_cancel(&ids[0].item_id, edited.revision).await.unwrap();
+    let current = store::get_item(&br.db, &ids[0].item_id).await.unwrap();
+    assert!(current.revision > edited.revision);
+    let cancelled = br.engine.owner_cancel(&ids[0].item_id, current.revision).await.unwrap();
     assert_eq!(cancelled.status, "cancelled");
 }
 
@@ -454,7 +463,7 @@ async fn stopping_work_also_stops_what_it_sent_on() {
     child.request_id = Some("child".into());
     br.engine.dispatch(child).await.unwrap();
     settle(&[&hq, &br]).await;
-    assert_eq!(br.engine.status("child").await.unwrap().status, "queued", "worker is the head here, busy");
+    assert_eq!(br.engine.status("child").await.unwrap().status, "running", "the child gets its own slot");
     hq.engine.cancel_sent("parent").await.unwrap();
     settle(&[&hq, &br]).await;
     assert_eq!(br.engine.status("child").await.unwrap().status, "stopped_by_sender");
@@ -477,10 +486,10 @@ async fn steer_joins_a_running_turn_and_queue_never_does() {
     s.mode = Mode::Steer;
     hq.engine.dispatch(s).await.unwrap();
     settle(&[&hq, &br]).await;
-    assert_eq!(hq.engine.status("q").await.unwrap().status, "queued", "queue waits");
+    assert_eq!(hq.engine.status("q").await.unwrap().status, "running", "ordinary dispatch starts a separate run");
     assert_eq!(hq.engine.status("s").await.unwrap().status, "steered");
     assert_eq!(br.fake.steered.lock().unwrap().as_slice(), ["task-1"]);
-    assert_eq!(br.fake.started.lock().unwrap().len(), 1, "no second run started");
+    assert_eq!(br.fake.started.lock().unwrap().len(), 2, "the steer did not create another run");
 }
 
 #[tokio::test]
@@ -945,7 +954,7 @@ async fn work_is_running_while_it_launches_and_a_stop_in_that_window_holds() {
 async fn an_ack_of_an_older_update_does_not_hide_a_newer_one() {
     let (_hq, br) = pair().await;
     let Intake::Accepted(item) = store::intake(&br.db, true, &env("br", "ack-1", 0)).await.unwrap() else { panic!() };
-    assert!(store::claim_item(&br.db, &item.item_id).await.unwrap());
+    assert!(store::claim_item(&br.db, &item.item_id, "worker").await.unwrap());
     store::finish_item(&br.db, &item.item_id, &["running"], "failed", "boom", "[]").await.unwrap();
     // The sender's ack of the earlier `running` update arrives now.
     store::ack_update(&br.db, "br", "ack-1", "running").await.unwrap();
@@ -956,3 +965,26 @@ async fn an_ack_of_an_older_update_does_not_hide_a_newer_one() {
 
 #[path = "xfer_tests.rs"]
 mod xfer;
+
+#[tokio::test]
+async fn default_route_prefers_the_head_and_skips_disabled_members() {
+    use crate::{members::tests::members_tests::server, tasks::tasks_tests::fixture};
+    let dir = tempfile::tempdir().unwrap();
+    let db = onehall_store::testing::fresh_disk_db(dir.path()).await;
+    let conn = db.conn.clone();
+    let api = server(db, dir.path());
+    let (first, _) = fixture(&api, dir.path(), "first").await;
+    let (second, _) = fixture(&api, dir.path(), "second").await;
+    let first = first["memberId"].as_str().unwrap();
+    let second = second["memberId"].as_str().unwrap();
+    conn.execute_unprepared("UPDATE hall_member SET enabled=1").await.unwrap();
+    assert_eq!(store::default_worker(&conn).await.unwrap().as_deref(), Some(first));
+    conn.execute(Statement::from_sql_and_values(DbBackend::Sqlite,
+        "UPDATE hall_role_binding SET member_id=? WHERE role='pm'", vec![second.into()])).await.unwrap();
+    assert_eq!(store::default_worker(&conn).await.unwrap().as_deref(), Some(second));
+    conn.execute(Statement::from_sql_and_values(DbBackend::Sqlite,
+        "UPDATE hall_member SET enabled=0 WHERE member_id=?", vec![second.into()])).await.unwrap();
+    assert_eq!(store::default_worker(&conn).await.unwrap().as_deref(), Some(first));
+    conn.execute_unprepared("UPDATE hall_member SET enabled=0").await.unwrap();
+    assert_eq!(store::default_worker(&conn).await.unwrap(), None);
+}

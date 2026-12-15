@@ -253,3 +253,16 @@ a.dl:hover { text-decoration: underline; }
 .project-drop { min-height: 7rem; padding: 1rem; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
 .project-cards { display: flex; flex-wrap: wrap; gap: .75rem; list-style: none; padding: 0; }
 .project-cards li { padding: .75rem; border-radius: var(--radius); background: var(--surface-2); }
+
+.map-halls h3, .machine-assistant { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.machine-assistant { margin: .8rem 0 .4rem .45rem; border-inline-start: 2px solid var(--border); padding-inline-start: .8rem; }
+.machine-assistant small, .machine-assistant strong { display: block; overflow-wrap: anywhere; }
+
+.hall-profiles { grid-template-columns: repeat(auto-fit, minmax(min(22rem,100%), 1fr)); }
+.hall-profiles section { padding: 1.25rem; border-top: 4px solid var(--hall-color, var(--accent)); background: linear-gradient(150deg, color-mix(in srgb, var(--hall-color, var(--accent)) 7%, transparent), transparent 70%); }
+.hall-profiles [data-tone="hq"] { --hall-color: #c33938; }
+.hall-profiles [data-tone="intel"] { --hall-color: #25282e; }
+.hall-profiles [data-tone="win"] { --hall-color: #188652; }
+.hall-profiles [data-tone="arm"] { --hall-color: #236bcd; }
+.hall-profiles h3 .badge { margin-inline-start: auto; }
+.hall-description { margin: .75rem 0 1rem; color: var(--text-2); line-height: 1.65; }

@@ -96,8 +96,8 @@ pub struct SessionView {
     pub connection_id: Option<String>,
     pub agent_type: String,
 }
-/// How many team runs may be live at once (different members only; one
-/// member always works serially). `ONEHALL_TEAM_CONCURRENCY`, 1-8, default 2.
+/// How many team runs may be live at once (independent cross-hall runs; one local
+/// member always works serially). `ONEHALL_TEAM_CONCURRENCY`, 1-8, default 5.
 fn team_concurrency() -> u16 {
     concurrency_from(std::env::var("ONEHALL_TEAM_CONCURRENCY").ok().as_deref())
 }
@@ -105,7 +105,7 @@ fn concurrency_from(value: Option<&str>) -> u16 {
     value
         .and_then(|v| v.trim().parse().ok())
         .filter(|n| (1..=8).contains(n))
-        .unwrap_or(2)
+        .unwrap_or(5)
 }
 fn denied() -> HallError {
     HallError::permission_denied("No verified run domain or current reviewed task scope is available")

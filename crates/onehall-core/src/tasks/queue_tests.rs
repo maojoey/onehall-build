@@ -158,3 +158,26 @@ async fn restart_marks_unknown_claims_for_review_without_replaying_or_freeing_ca
     assert_eq!(count, 2);
 }
 
+
+#[tokio::test]
+async fn five_independent_cross_children_share_a_member_and_local_work_stays_exclusive() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = fresh_disk_db(dir.path()).await;
+    let conn = db.conn.clone();
+    let server = server(db, dir.path());
+    let (member, snapshot) = fixture(&server, dir.path(), "receiver").await;
+    let host = QueueHost::new(conn.clone(), 5).unwrap();
+    for _ in 0..6 {
+        let id = task(&server, &member, &snapshot).await;
+        conn.execute(Statement::from_sql_and_values(DbBackend::Sqlite,
+            "UPDATE hall_task SET cross_child=1 WHERE task_id=?", vec![id.clone().into()]
+        )).await.unwrap();
+        host.enqueue(&id, 1, &uuid::Uuid::new_v4().to_string()).await.unwrap();
+    }
+    for _ in 0..5 { assert!(host.claim_next().await.unwrap().is_some()); }
+    assert!(host.claim_next().await.unwrap().is_none());
+    let local = task(&server, &member, &snapshot).await;
+    host.enqueue(&local, 1, &uuid::Uuid::new_v4().to_string()).await.unwrap();
+    let wider_host = QueueHost::new(conn, 8).unwrap();
+    assert!(wider_host.claim_next().await.unwrap().is_none());
+}

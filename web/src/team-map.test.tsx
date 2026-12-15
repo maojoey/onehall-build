@@ -11,7 +11,7 @@ it("keeps repeated routes distinct and never queries an offline roster", async (
     calls.push(path + " " + (body.hall ?? ""))
     const result = path.endsWith("/halls") ? [
       { name: "总堂", self: true }, { name: "分堂", hallId: "b", online: false },
-    ] : path.endsWith("/members") ? [{ memberId: "m1", name: "成员甲", activity: "idle" }]
+    ] : path.endsWith("/primary_assistant") ? { name: "测试主助手" } : path.endsWith("/members") ? [{ memberId: "m1", name: "成员甲", activity: "idle" }]
       : path.endsWith("/outbox") ? ["r1", "r2"].map(requestId => ({
         requestId, originMember: "成员甲", targetHall: "分堂", targetMember: "成员乙", title: "检查", status: "done",
       })) : path.endsWith("/branches") ? { self: { name: "总堂", role: "hq" }, branches: [] }
@@ -20,6 +20,8 @@ it("keeps repeated routes distinct and never queries an offline roster", async (
   }))
   render(<TeamMap hall={null} />)
   expect(await screen.findByText("空闲")).toBeInTheDocument()
+  expect(await screen.findByText("测试主助手")).toBeInTheDocument()
+  expect(screen.getByText("默认接单：未配置接单助手")).toBeInTheDocument()
   expect(screen.getByText("离线")).toBeInTheDocument()
   const edges = await screen.findAllByRole("button", { name: /检查/ })
   expect(edges).toHaveLength(2)

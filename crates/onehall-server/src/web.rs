@@ -176,6 +176,7 @@ pub fn routes(st: Arc<WebState>) -> Router {
         .route("/_hall/gateway/identity", get(codeg_identity))
         .route("/_hall/gateway/identity.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], crate::web_identity::SCRIPT) }))
         .route("/_hall/gateway/identity.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], crate::web_identity::STYLE) }))
+        .route("/_hall/gateway/primary_assistant", post(primary_assistant))
         .route("/_hall/gateway/branches", get(branches))
         .route("/_hall/gateway/open", post(open))
         .route("/_hall/gateway/leave", post(leave))
@@ -421,6 +422,39 @@ async fn branches(State(st): State<Arc<WebState>>) -> Response {
 
 async fn registered(st: &WebState, name: &str) -> bool {
     store::list_peers(&st.db).await.map(|p| p.iter().any(|p| p.enabled && p.name == name)).unwrap_or(false)
+}
+
+#[derive(serde::Deserialize)]
+struct PrimaryAssistantQuery {
+    branch: Option<String>,
+}
+
+async fn primary_assistant(State(st): State<Arc<WebState>>, Json(query): Json<PrimaryAssistantQuery>) -> Response {
+    let path = "/api/personal_agent_bots";
+    let headers = vec![("content-type".to_owned(), "application/json".to_owned())];
+    let response = match query.branch {
+        Some(branch) => {
+            if !registered(&st, &branch).await {
+                return no(StatusCode::NOT_FOUND, "没有这个分堂");
+            }
+            st.gateway.http_to_branch(&branch, "codeg", "POST", path, headers, b"{}").await
+        }
+        None => st.gateway.serve_codeg("POST", path, &headers, b"{}".to_vec()).await,
+    };
+    if response.status != 200 {
+        return no(StatusCode::BAD_GATEWAY, "无法读取本机 Codeg 助手名册");
+    }
+    #[derive(serde::Deserialize)]
+    struct Assistant { kind: String, name: String }
+    let Ok(rows) = serde_json::from_slice::<Vec<Assistant>>(&response.body) else {
+        return no(StatusCode::BAD_GATEWAY, "Codeg 助手名册格式异常");
+    };
+    let mut primary = rows.iter().filter(|row| row.kind == "primary");
+    let name = primary.next().map(|row| &row.name);
+    if primary.next().is_some() {
+        return no(StatusCode::BAD_GATEWAY, "Codeg 主助手身份不唯一");
+    }
+    json_reply(StatusCode::OK, json!({ "name": name }))
 }
 
 /// Enter a branch's Codeg: checked once, then the cookie decides.

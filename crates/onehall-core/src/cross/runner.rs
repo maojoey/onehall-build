@@ -34,9 +34,13 @@ pub enum RunState {
 pub trait Runner: Send + Sync {
     /// The hall head's member id, when one is bound.
     async fn head(&self) -> Result<Option<String>, HallError>;
+    async fn default_worker(&self) -> Result<Option<String>, HallError> { self.head().await }
     /// Starts a run held to `tier` (`all` or `workspace`); returns the task id.
     /// A member that cannot honour the tier is refused, never run wider.
     async fn start(&self, member_id: &str, title: &str, prompt: &str, tier: &str) -> Result<String, HallError>;
+    async fn start_child(&self, member: &str, title: &str, prompt: &str, tier: &str) -> Result<String, HallError> {
+        self.start(member, title, prompt, tier).await
+    }
     async fn state(&self, task_id: &str) -> Result<RunState, HallError>;
     /// Ends the run and its whole process group.
     async fn cancel(&self, task_id: &str) -> Result<(), HallError>;
@@ -65,15 +69,7 @@ impl ControllerRunner {
             .map_err(super::store::storage)?;
         Ok(row.and_then(|r| r.try_get::<String>("", "v").ok()))
     }
-}
-
-#[async_trait]
-impl Runner for ControllerRunner {
-    async fn head(&self) -> Result<Option<String>, HallError> {
-        self.one("SELECT member_id AS v FROM hall_role_binding WHERE role=?", "pm").await
-    }
-
-    async fn start(&self, member_id: &str, title: &str, prompt: &str, tier: &str) -> Result<String, HallError> {
+    async fn start_task(&self, member_id: &str, title: &str, prompt: &str, tier: &str, cross_child: bool) -> Result<String, HallError> {
         let db = self.control.database();
         // Refuse before anything is created: the tier is enforced here, at the
         // receiving hall, whatever the sender asked for.
@@ -99,6 +95,11 @@ impl Runner for ControllerRunner {
             },
         )
         .await?;
+        if cross_child {
+            db.execute(Statement::from_sql_and_values(DbBackend::Sqlite,
+                "UPDATE hall_task SET cross_child=1 WHERE task_id=?", vec![task.task_id.clone().into()]
+            )).await.map_err(super::store::storage)?;
+        }
         if tier != "all" {
             // The plan reads it, so it is on record before the review.
             db.execute(Statement::from_sql_and_values(
@@ -127,7 +128,24 @@ impl Runner for ControllerRunner {
         }
         Ok(task.task_id)
     }
+}
 
+#[async_trait]
+impl Runner for ControllerRunner {
+    async fn head(&self) -> Result<Option<String>, HallError> {
+        self.one("SELECT member_id AS v FROM hall_role_binding WHERE role=?", "pm").await
+    }
+
+    async fn default_worker(&self) -> Result<Option<String>, HallError> {
+        super::store::default_worker(self.control.database()).await
+    }
+
+    async fn start(&self, member: &str, title: &str, prompt: &str, tier: &str) -> Result<String, HallError> {
+        self.start_task(member, title, prompt, tier, false).await
+    }
+    async fn start_child(&self, member: &str, title: &str, prompt: &str, tier: &str) -> Result<String, HallError> {
+        self.start_task(member, title, prompt, tier, true).await
+    }
     async fn state(&self, task_id: &str) -> Result<RunState, HallError> {
         let d = self.control.refresh(task_id.to_owned()).await?;
         let body = d.results.last().map(|r| r.body.clone()).unwrap_or_default();
@@ -157,7 +175,7 @@ impl Runner for ControllerRunner {
     async fn member_busy(&self, member_id: &str) -> Result<bool, HallError> {
         Ok(self
             .one(
-                "SELECT task_id AS v FROM hall_task WHERE member_id=? AND status IN ('queued','running','awaiting_permission') LIMIT 1",
+                "SELECT task_id AS v FROM hall_task WHERE member_id=? AND cross_child=0 AND status IN ('queued','running','awaiting_permission') LIMIT 1",
                 member_id,
             )
             .await?

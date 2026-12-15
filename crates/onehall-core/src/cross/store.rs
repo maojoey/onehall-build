@@ -620,6 +620,18 @@ pub enum Intake {
     Denied { code: &'static str, reason: String },
 }
 
+/// Prefer the bound head, then the earliest enabled member with a current execution snapshot.
+pub async fn default_worker(db: &DatabaseConnection) -> Result<Option<String>, HallError> {
+    let row = db.query_one(sql(
+        "SELECT m.member_id FROM hall_member m LEFT JOIN hall_role_binding b \
+         ON b.member_id=m.member_id AND b.role='pm' WHERE m.enabled=1 AND EXISTS \
+         (SELECT 1 FROM hall_execution_snapshot s WHERE s.member_id=m.member_id AND s.member_revision=m.revision) \
+         ORDER BY (b.member_id IS NOT NULL) DESC,m.created_at,m.member_id LIMIT 1",
+        vec![],
+    )).await.map_err(storage)?;
+    row.map(|r| r.try_get("", "member_id")).transpose().map_err(storage)
+}
+
 /// Resolves a member name or id to the member id, enabled members only.
 pub async fn resolve_member<C: ConnectionTrait>(db: &C, name_or_id: &str) -> Result<Option<String>, HallError> {
     let rows = db
@@ -895,12 +907,12 @@ pub async fn finish_item(
 /// agent is launched (a launch can take a long time), so the sender is told the
 /// truth and a stop in the meantime finds the item running. `false`: it was no
 /// longer queued.
-pub async fn claim_item(db: &DatabaseConnection, item_id: &str) -> Result<bool, HallError> {
+pub async fn claim_item(db: &DatabaseConnection, item_id: &str, member: &str) -> Result<bool, HallError> {
     let n = db
         .execute(sql(
-            "UPDATE hall_cross_queue SET status='running',revision=revision+1,update_acked=0,updated_at=? \
-             WHERE item_id=? AND status='queued'",
-            vec![now().into(), item_id.into()],
+            "UPDATE hall_cross_queue SET status='running',target_member=COALESCE(target_member,?),revision=revision+1,update_acked=0,updated_at=? \
+             WHERE item_id=? AND status='queued' AND (SELECT COUNT(*) FROM hall_cross_queue WHERE status='running') < 5 AND (SELECT queue_paused FROM hall_cross_identity WHERE id=1)=0",
+            vec![member.into(), now().into(), item_id.into()],
         ))
         .await
         .map_err(storage)?
@@ -955,17 +967,8 @@ pub async fn unacked_updates(db: &DatabaseConnection) -> Result<Vec<Item>, HallE
     .map_err(storage)
 }
 
-/// Waiting items that could start now, oldest position first, one per target
-/// (the target is the item's member or `head`); targets with a running item
-/// are skipped.
+/// Ready items in queue order. Claiming reserves one of the five receiver slots.
 pub async fn startable(db: &DatabaseConnection, head: Option<&str>) -> Result<Vec<Item>, HallError> {
-    let busy: Vec<Option<String>> = db
-        .query_all(sql("SELECT target_member FROM hall_cross_queue WHERE status='running'", vec![]))
-        .await
-        .map_err(storage)?
-        .iter()
-        .map(|r| r.try_get::<Option<String>>("", "target_member").ok().flatten())
-        .collect();
     let waiting = Item::find_by_statement(sql(
         &format!("SELECT {ITEM_COLS} FROM hall_cross_queue WHERE status='queued' AND files_pending=0 AND NOT EXISTS (SELECT 1 FROM hall_xfer x WHERE x.direction='recv' AND x.kind='attachment' AND x.request_id=hall_cross_queue.request_id AND x.peer=hall_cross_queue.origin_hall AND x.status IN ('pending','active','failed','cancelled')) ORDER BY position,created_at"),
         vec![],
@@ -973,19 +976,7 @@ pub async fn startable(db: &DatabaseConnection, head: Option<&str>) -> Result<Ve
     .all(db)
     .await
     .map_err(storage)?;
-    let key = |t: &Option<String>| t.clone().or_else(|| head.map(str::to_owned));
-    let busy_keys: Vec<Option<String>> = busy.iter().map(key).collect();
-    let mut taken: Vec<Option<String>> = Vec::new();
-    let mut out = Vec::new();
-    for item in waiting {
-        let k = key(&item.target_member);
-        if k.is_none() || busy_keys.contains(&k) || taken.contains(&k) {
-            continue;
-        }
-        taken.push(k);
-        out.push(item);
-    }
-    Ok(out)
+    Ok(waiting.into_iter().filter(|i| i.target_member.is_some() || head.is_some()).collect())
 }
 
 pub async fn running_items(db: &DatabaseConnection) -> Result<Vec<Item>, HallError> {

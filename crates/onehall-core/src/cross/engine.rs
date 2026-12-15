@@ -576,6 +576,7 @@ impl Engine {
     pub async fn local_members(&self) -> Result<Vec<Value>, HallError> {
         use sea_orm::{ConnectionTrait, DbBackend, Statement};
         let head = self.runner.head().await?;
+        let default_worker = self.runner.default_worker().await?;
         let rows = self
             .db
             .query_all(Statement::from_string(
@@ -599,6 +600,7 @@ impl Engine {
                     "name": r.try_get::<String>("", "name").unwrap_or_default(),
                     "role": r.try_get::<String>("", "role").unwrap_or_default(),
                     "engine": r.try_get::<String>("", "engine").unwrap_or_default(),
+                    "isDefault": default_worker.as_deref() == Some(id.as_str()),
                     "isHead": head.as_deref() == Some(id.as_str()),
                 })
             })
@@ -782,15 +784,17 @@ impl Engine {
         if me.queue_paused {
             return Ok(());
         }
-        let head = self.runner.head().await?;
+        let head = self.runner.default_worker().await?;
         // Steer first: it joins a turn that is running now and never waits.
         for item in store::list_items(&self.db, true, 500).await? {
             if item.mode != "steer" || item.status != "queued" || item.files_pending > 0 {
                 continue;
             }
             let key = item.target_member.clone().or_else(|| head.clone());
-            for running in store::running_items(&self.db).await? {
-                if running.target_member.clone().or_else(|| head.clone()) == key {
+            let runs = store::running_items(&self.db).await?;
+            let mut candidates = runs.iter().filter(|run| run.target_member.clone().or_else(|| head.clone()) == key);
+            if let Some(running) = candidates.next() {
+                if candidates.next().is_none() {
                     if let Some(task) = &running.task_id {
                         if self.runner.steer(task, &Self::prompt_for(&item)).await.unwrap_or(false)
                             && store::finish_item(&self.db, &item.item_id, &["queued"], "steered", "已并入正在进行的回合", "[]").await?
@@ -808,13 +812,13 @@ impl Engine {
             }
             // `running` from here: the launch below can take long, and the
             // sender and a stop must see the work as started, not waiting.
-            if !store::claim_item(&self.db, &item.item_id).await? {
+            if !store::claim_item(&self.db, &item.item_id, &member).await? {
                 continue;
             }
             self.sync_local(&item.item_id).await?;
             // Tell the sender now: the launch holds this tick for as long as it takes.
             self.deliver().await?;
-            match self.runner.start(&member, &item.title, &Self::prompt_for(&item), &item.tier).await {
+            match self.runner.start_child(&member, &item.title, &Self::prompt_for(&item), &item.tier).await {
                 Ok(task) => {
                     // Stopped while it launched: the stop could not reach a task
                     // that did not exist yet, so end it now.

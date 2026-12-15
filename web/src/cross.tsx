@@ -18,6 +18,8 @@ type Item = {
   revision: number
   tier: string
   position: number
+  filesPending: number
+  targetMember: string | null
 }
 
 // What the other halls have sent here, in the order it will run.
@@ -27,10 +29,15 @@ export function Queue({ hall }: { hall: Hall }) {
     [hall]
   )
   usePollWhile((data ?? []).some((i) => ["queued", "running", "paused"].includes(i.status)), reload)
+  const needsHead = !!data?.some(it => it.status === "queued" && !it.targetMember)
+  const binding = useLoad(() => needsHead
+    ? call<{isDefault?: boolean; isHead?: boolean}[]>(hall, "cross", "members")
+    : Promise.resolve(null), [hall, needsHead])
+  usePollWhile(needsHead, binding.reload, 5000)
   const x = (op: string, it: Item, extra = {}) =>
     call(hall, "cross", op, { itemId: it.itemId, expectedRevision: it.revision, ...extra })
   return (
-    <Page title="收到的活" desc="别的堂派过来的活，按顺序一个个跑。">
+    <Page title="收到的活" desc="每单由独立子代理执行，本机最多同时运行五单。">
       <Card
         flush
         actions={
@@ -62,6 +69,9 @@ export function Queue({ hall }: { hall: Hall }) {
                   </td>
                   <td>
                     <StatusBadge status={it.status} />
+                    {it.status === "queued" && it.filesPending > 0 && <p className="sub">等待附件接收</p>}
+                    {it.status === "queued" && !it.targetMember && !binding.error && binding.data && !binding.data.some(m => m.isDefault ?? m.isHead) &&
+                      <p className="sub">等待配置默认接单助手</p>}
                   </td>
                   <td className="actions">
                     {it.status === "queued" && (

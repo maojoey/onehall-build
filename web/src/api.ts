@@ -61,6 +61,9 @@ export const call = <T = unknown>(
   body: unknown = {}
 ) => send<T>("POST", url(hall, kind, cmd), body)
 
+export const primaryAssistant = (branch: Hall) =>
+  send<{ name: string | null }>("POST", "/_hall/gateway/primary_assistant", { branch })
+
 export const login = (password: string) =>
   send("POST", "/_hall/auth/login", { password })
 export const loginInfo = (branchId: string | null) =>
