@@ -311,7 +311,12 @@ async fn run_node(c:&Cross,updates:&versions::Updates,v:Value,mut rx:mpsc::Recei
     let (plan,mut spec)=load(c,v["only"].as_str().unwrap_or_default()).await?;
     if json!(plan)!=v["plan"] {return Ok("stale");}
     spec["id"]=v["id"].clone();
-    let mut cmd=tokio::process::Command::new(if cfg!(windows) {"python.exe"} else {"python3"});
+    let python = match std::env::var_os("ONEHALL_RELEASE_PYTHON").map(PathBuf::from) {
+        Some(path) if path.is_absolute() && path.is_file() => path,
+        Some(_) => return Ok("rejected"),
+        None => PathBuf::from(if cfg!(windows) {"python.exe"} else {"python3"}),
+    };
+    let mut cmd=tokio::process::Command::new(python);
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
     // On EOF the worker compensates locally. Do not kill it when the server exits.

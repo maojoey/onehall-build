@@ -99,7 +99,9 @@ class Transaction:
             # Preserve the Docker host's npm wrapper. Replace only its native payload.
             if self.docker and key == "codex":
                 vendor = Path.home() / ".local/lib/codex-npm/node_modules/@openai"
-                choices = list(vendor.glob("codex-*/vendor/*/codex/codex"))
+                choices = [file for subdir in ("bin", "codex")
+                           for file in vendor.glob(f"codex-*/vendor/*/{subdir}/codex")
+                           if file.is_file() and not file.is_symlink()]
                 require(len(choices) == 1 and choices[0].is_file())
                 dest = choices[0]
             name = key + (".exe" if self.win else "")

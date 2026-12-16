@@ -31,7 +31,11 @@ pub(super) fn executable(name: &str) -> Option<PathBuf> {
     let home = std::env::home_dir()?;
     let path = if cfg!(windows) {
         match name {
-            "codex" => home.join(".codex/packages/standalone/current/bin/codex.exe"),
+            "codex" => {
+                // Some Windows service accounts cannot traverse the current junction.
+                let current = home.join(".codex/packages/standalone/current");
+                std::fs::read_link(&current).unwrap_or(current).join("bin/codex.exe")
+            },
             "agy" => PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("agy/bin/agy.exe"),
             _ => home.join(".local/bin/claude.exe"),
         }
@@ -39,6 +43,10 @@ pub(super) fn executable(name: &str) -> Option<PathBuf> {
         home.join(".local/bin").join(name)
     };
     if path.is_absolute() && path.is_file() { return Some(path); }
+    if cfg!(windows) && name == "codex" {
+        let direct = home.join(".codex/packages/standalone/current/bin/codex.exe");
+        if direct.is_file() { return Some(direct); }
+    }
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     std::env::split_paths(&std::env::var_os("PATH")?).filter(|p| p.is_absolute())
         .map(|p| p.join(&file)).find(|p| p.is_file())
