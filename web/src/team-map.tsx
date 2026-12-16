@@ -1,10 +1,10 @@
 import { useState } from "react"
 import { ArrowRight, Monitor, UserRound } from "lucide-react"
-import { branches, call, primaryAssistant, type Hall } from "./api"
+import { branches, call, primaryAssistant, type Branches, type Hall } from "./api"
 import { DispatchTrace, type Out } from "./dispatch-trace"
 import { Badge, Card, Empty, Err, Page, Refresh, StatusBadge, useLoad, usePollWhile } from "./ui"
 
-type Peer = { hallId?: string; name?: string; alias?: string; online?: boolean; self?: boolean; unreachable?: string }
+type Peer = { role?: string; hallId?: string; name?: string; alias?: string; online?: boolean; self?: boolean; unreachable?: string }
 type Member = { memberId: string; name: string; isHead?: boolean; isDefault?: boolean; activity?: string }
 
 function MachineAssistant({ branch, revision }: { branch: Hall; revision: number }) {
@@ -13,6 +13,16 @@ function MachineAssistant({ branch, revision }: { branch: Hall; revision: number
   return <div className="machine-assistant"><UserRound size={18} aria-hidden="true" />
     <div><small>Codeg 主助手</small><strong>{primary.error ? "读取失败" : primary.data ? primary.data.name ?? "未设置" : "读取中…"}</strong>
       <Err text={primary.error} /></div></div>
+}
+
+// Cross-hall discovery includes siblings. The browser gateway can only
+// address its own Codeg (null) and its directly registered branches.
+function assistantRoute(peer: Peer, hall: Hall, gateway: Branches | null): Hall | undefined {
+  if (peer.self) return hall
+  if (gateway?.self?.role !== "hq") return undefined
+  if (peer.role === "hq" || peer.alias === "@hq") return null
+  return gateway.branches.find(b => b.enabled && b.online && b.name === peer.name
+    && (!peer.hallId || peer.hallId === b.hallId))?.name
 }
 
 function Roster({ hall, peer, revision }: { hall: Hall; peer: Peer; revision: number }) {
@@ -24,6 +34,8 @@ function Roster({ hall, peer, revision }: { hall: Hall; peer: Peer; revision: nu
 }
 
 export function TeamMap({ hall }: { hall: Hall }) {
+  const gateway = useLoad(branches, [])
+  usePollWhile(true, gateway.reload, 15000)
   const directory = useLoad(() => call<Peer[]>(hall, "cross", "halls"), [hall])
   const orders = useLoad(() => call<Out[]>(hall, "cross", "outbox", { limit: 100 }), [hall])
   const [revision, setRevision] = useState(0)
@@ -33,13 +45,18 @@ export function TeamMap({ hall }: { hall: Hall }) {
   const order = orders.data?.find(o => o.requestId === selected)
   const local = directory.data?.find(peer => peer.self)?.name ?? hall ?? "本堂"
   return <Page title="团队图" desc="查看各堂成员和当前堂最近 100 条派单。选择任务可查看回执和会话。">
-    <Card title="机器与助手" actions={<Refresh onClick={() => { directory.reload(); orders.reload(); setRevision(n => n + 1) }} />}>
+    <Card title="机器与助手" actions={<Refresh onClick={() => { gateway.reload(); directory.reload(); orders.reload(); setRevision(n => n + 1) }} />}>
       <Err text={directory.error} />
-      {!directory.error && <div className="map-halls">{directory.data?.map(peer => peer.name
-        ? <section key={peer.hallId ?? peer.name}><h3><Monitor size={18} aria-hidden="true" /> {peer.name} <Badge tone={peer.online === false ? "neutral" : "info"}>{peer.online === false ? "离线" : peer.online || peer.self ? "在线" : "状态未知"}</Badge></h3>
-            {peer.online !== false && (peer.self || hall === null) && <MachineAssistant branch={peer.self ? hall : peer.name} revision={revision} />}
+      {!directory.error && <div className="map-halls">{directory.data?.map(peer => {
+        const route = assistantRoute(peer, hall, gateway.error ? null : gateway.data)
+        return peer.name ? <section key={peer.hallId ?? peer.name}><h3><Monitor size={18} aria-hidden="true" /> {peer.name} <Badge tone={peer.online === false ? "neutral" : "info"}>{peer.online === false ? "离线" : peer.online || peer.self ? "在线" : "状态未知"}</Badge></h3>
+            {peer.online !== false && (route !== undefined
+              ? <MachineAssistant key={route ?? "@local"} branch={route} revision={revision} />
+              : <p className="sub">Codeg 主助手 · <span>{gateway.error ? "网关目录读取失败" : !gateway.data ? "读取中…" :
+                  gateway.data.self?.role === "branch" ? "请在总堂管理页查看" : "当前网关无法直连"}</span></p>)}
             {peer.online !== false && <Roster hall={hall} peer={peer} revision={revision} />}</section>
-        : <Err key="directory-error" text={peer.unreachable ?? null} />)}</div>}
+        : <Err key="directory-error" text={peer.unreachable ?? null} />
+      })}</div>}
     </Card>
     <Card title="派单关系">
       <Err text={orders.error} />
@@ -55,7 +72,7 @@ export function TeamMap({ hall }: { hall: Hall }) {
   </Page>
 }
 
-function profile(name: string, hq: boolean) {
+export function profile(name: string, hq: boolean) {
   if (hq) return ["hq", "总堂负责协调跨堂任务、管理授权和汇总各堂回执。"]
   if (/intel.?mac/i.test(name)) return ["intel", "负责 Intel Mac 本机工作、macOS Ventura 兼容验证和桌面端验收。"]
   if (/windows|\bwin\b/i.test(name)) return ["win", "负责 Windows 本机任务、桌面应用操作和 Windows 端验收。"]

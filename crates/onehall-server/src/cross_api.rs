@@ -89,6 +89,8 @@ pub fn routes(cross: Arc<Cross>, owner_token: String) -> Router {
     let token: Arc<str> = owner_token.into();
     let owner = Router::new()
         .route("/cross/{op}", post(owner_op))
+        .layer(Extension(crate::release::Manager::default()))
+        .layer(Extension(crate::versions::Updates::default()))
         .layer(axum::middleware::from_fn(move |req: Request, next: Next| {
             let token = token.clone();
             async move { onehall_core::api::require_bearer(req, next, &token).await }
@@ -98,12 +100,22 @@ pub fn routes(cross: Arc<Cross>, owner_token: String) -> Router {
 }
 
 async fn owner_op(
+    Extension(releases): Extension<crate::release::Manager>,
+    Extension(updates): Extension<crate::versions::Updates>,
     Extension(c): Extension<Arc<Cross>>,
     Path(op): Path<String>,
     Json(v): Json<Value>,
 ) -> Result<Json<Value>, HallError> {
     let db = &c.db;
     match op.as_str() {
+        "release_plan" => out(crate::release::plan(&c, &v).await?),
+        "release_start" => out(releases.start(c, v).await?),
+        "release_status" => out(releases.status()),
+        "release_step" => out(releases.step(c, &updates, v)?),
+        "release_node" => out(releases.node(&v)?),
+        "software_versions" => out(crate::versions::inventory(c.codeg.as_ref()).await),
+        "acp_update_status" => out(updates.status()),
+        "acp_update" => out(updates.start(c, v)?),
         "identity" => out(store::identity(db).await?),
         "set_identity" => {
             let name = d(&v, "name");

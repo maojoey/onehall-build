@@ -192,9 +192,14 @@ impl Codeg {
     }
 
     pub async fn call(&self, command: &str, body: Value) -> Result<Value, String> {
+        self.call_with_timeout(command, body, std::time::Duration::from_secs(60)).await
+    }
+
+    pub async fn call_with_timeout(&self, command: &str, body: Value, timeout: std::time::Duration) -> Result<Value, String> {
         let res = self
             .http
             .post(format!("{}/api/{command}", self.base))
+            .timeout(timeout)
             .bearer_auth(&self.token)
             .json(&body)
             .send()

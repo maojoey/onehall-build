@@ -266,3 +266,15 @@ a.dl:hover { text-decoration: underline; }
 .hall-profiles [data-tone="arm"] { --hall-color: #236bcd; }
 .hall-profiles h3 .badge { margin-inline-start: auto; }
 .hall-description { margin: .75rem 0 1rem; color: var(--text-2); line-height: 1.65; }
+
+.version-grid { grid-template-columns: repeat(auto-fit, minmax(min(32rem, 100%), 1fr)); }
+.version-grid section { min-width: 0; display: flex; flex-direction: column; gap: .85rem; }
+.version-summary { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.version-summary strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+.version-summary small { color: var(--text-2); }
+.version-grid :is(td, th) { padding: .6rem .45rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.version-grid :is(td, th):last-child { text-align: right; }
+
+.release-line, .release-job > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 6px; }
+.release-line strong { min-width: 8em; }
+.release-job small { display: block; overflow-wrap: anywhere; margin-block: 4px; }

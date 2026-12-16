@@ -18,12 +18,12 @@ use tokio::sync::{RwLock, RwLockReadGuard};
 pub const PATH: &str = "/_onehall/update";
 
 pub struct Maintenance {
-    reserved: RwLock<bool>,
+    pub(crate) reserved: Arc<RwLock<bool>>,
     lock: PathBuf,
 }
 
 impl Maintenance {
-    pub fn new(lock: PathBuf) -> Self { Self { reserved: RwLock::new(false), lock } }
+    pub fn new(lock: PathBuf) -> Self { Self { reserved: Arc::new(RwLock::new(false)), lock } }
 
     fn updater_holds_lock(&self) -> std::io::Result<bool> {
         let f = match File::options().read(true).write(true).open(&self.lock) {
@@ -39,7 +39,7 @@ impl Maintenance {
     }
 
     pub async fn activity(&self) -> Option<RwLockReadGuard<'_, bool>> {
-        let current = self.reserved.read().await;
+        let current = self.reserved.try_read().ok()?;
         if !*current { return Some(current); }
         if self.updater_holds_lock().unwrap_or(true) { return None; }
         drop(current);
@@ -47,12 +47,15 @@ impl Maintenance {
             let mut reserved = self.reserved.write().await;
             if !self.updater_holds_lock().unwrap_or(true) { *reserved = false; }
         }
-        let current = self.reserved.read().await;
+        let current = self.reserved.try_read().ok()?;
         if *current { None } else { Some(current) }
     }
 }
 
 pub async fn gate(State(state): State<Arc<Maintenance>>, req: Request, next: Next) -> Response {
+    if matches!(req.uri().path(), "/cross/release_step" | "/cross/release_status" | "/cross/release_node") {
+        return next.run(req).await;
+    }
     let Some(_activity) = state.activity().await else {
         return (StatusCode::SERVICE_UNAVAILABLE, "OneHall is restarting for an update").into_response();
     };
@@ -91,7 +94,7 @@ async fn update(State(owner): State<Arc<Owner>>, Json(request): Json<UpdateReque
     let Some(version) = request.reserve else {
         return Json(json!({ "headquartersVersion": owner.hub.probe_hq_version().await })).into_response();
     };
-    let mut reserved = owner.maintenance.reserved.write().await;
+    let Ok(mut reserved) = owner.maintenance.reserved.try_write() else { return StatusCode::CONFLICT.into_response() };
     if owner.hub.hq_version().await.as_deref() != Some(&version)
         || !owner.maintenance.updater_holds_lock().unwrap_or(false)
         || !owner.control.idle_for_update().await

@@ -102,7 +102,7 @@ fn throttle_from_env() -> Option<u64> {
 pub struct Hub {
     db: DatabaseConnection,
     engine: OnceLock<Arc<Engine>>,
-    maintenance: OnceLock<Arc<crate::maintenance::Maintenance>>,
+    pub(crate) maintenance: OnceLock<Arc<crate::maintenance::Maintenance>>,
     /// Headquarters: connected branches by name.
     conns: Mutex<HashMap<String, (u64, String, Tx)>>,
     /// Branch: the open connection to the headquarters.
@@ -113,7 +113,7 @@ pub struct Hub {
     counter: AtomicU64,
     /// How long a branch waits before dialling the headquarters again.
     retry: Duration,
-    gateway: OnceLock<Arc<crate::gateway::Gateway>>,
+    pub(crate) gateway: OnceLock<Arc<crate::gateway::Gateway>>,
     /// Branch: the headquarters' name, from its greeting.
     hq_name: Mutex<Option<String>>,
     /// File frames are handled one at a time, in the order they arrived.

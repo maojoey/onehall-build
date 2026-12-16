@@ -222,3 +222,14 @@ async fn dispatch_origin_is_saved_with_the_receipt_and_the_receiver_lookup_is_sc
     assert_eq!(code, 200, "{trace}");
     assert!(trace["attempts"].as_array().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn software_management_is_owner_only() {
+    let w = world().await;
+    let token = onehall_core::codeg::bridge_token(w.data.path()).unwrap();
+    for op in ["software_versions", "acp_update", "acp_update_status", "release_plan", "release_start", "release_status", "release_step", "release_node"] {
+        assert_eq!(w.post(&format!("/cross/{op}"), &token, json!({})).await.0, 401);
+        assert_ne!(w.post(&format!("/mcp-api/{op}"), &token, json!({})).await.0, 200);
+    }
+    assert_eq!(w.post("/cross/acp_update_status", OWNER, json!({})).await, (200, Value::Null));
+}

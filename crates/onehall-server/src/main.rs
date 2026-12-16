@@ -20,6 +20,8 @@ mod hub;
 mod listen;
 mod maintenance;
 mod session;
+mod versions;
+mod release;
 mod web;
 mod web_identity;
 
